@@ -1,0 +1,377 @@
+# UnoPython 0.6 — Arduino UNO R4 WiFi
+
+Python 3 の一部を RA4M1 上で直接解釈する、小型の独立インタプリタの試作版です。MicroPythonそのものではありません。ESP32-S3 の純正ファームウェアは維持し、Arduino Core と WiFiS3 を使用します。Arduino公式の Servo ライブラリ（Renesas対応版）が必要です。Python側は追加ライブラリ不要です。
+
+**検証状況:** PC上のC++処理系で146項目のテストをASan/UBSan付きで実行済み。Arduino側スケッチは模擬ヘッダによるC++11構文チェック済み。ClangによるCortex-M4 ABIの構造体サイズ測定も実施。実際のRenesas ARMファームウェア全体のコンパイル、リンク、フラッシュ/RAM消費量、スタック使用量、実機動作、USB転送、EEPROM書き込みは未確認です。試験機での利用を前提とします。
+
+## 1. ファームウェアの書き込み
+
+1. ZIPを展開する。
+2. Arduino IDE 2 のボードマネージャから **Arduino UNO R4 Boards** をインストールする。
+3. ライブラリマネージャから Arduino公式 **Servo**（Renesas対応版）をインストールする。`UnoPython/UnoPython.ino` を開く。同じフォルダ内の `UnoVM.h`、`UnoVM.cpp`、`UnoNet.cpp`、`UnoPeripheral.cpp`、`UnoWeb.cpp`、`UnoCollection.cpp` も必要。
+4. ボードを **Arduino UNO R4 WiFi**、ポートを実機に設定し、検証・アップロードする。
+5. Wi-Fi機能が使えない場合は、Arduino IDEのFirmware Updaterから純正の接続用ファームウェアのバージョンを確認する。独自ESP32-S3ファームウェアの書き込みは不要。
+6. シリアルモニタを115200 baud、改行あり（LF、またはCRLF）に設定する。起動時に `>>> ` が表示される。
+
+Arduino CLIでの例（環境に応じてポートを変更）:
+
+```sh
+arduino-cli core update-index
+arduino-cli core install arduino:renesas_uno
+arduino-cli lib install Servo
+arduino-cli compile --fqbn arduino:renesas_uno:unor4wifi UnoPython
+arduino-cli upload -p COM5 --fqbn arduino:renesas_uno:unor4wifi UnoPython
+```
+
+実機ビルドではIDEのメモリ使用量表示を確認してください。RAM使用量が多すぎる場合には `UnoVM.h` 内の制限を調整する必要があります。再帰と深い式の組み合わせも実機では要検証です。
+
+## 2. REPL（USBシリアル）
+
+```python
+>>> from machine import Pin
+>>> led = Pin(13, Pin.OUT)
+>>> led.on()
+>>> led.off()
+>>> 2**10
+1024
+```
+
+1行ずつ送信すれば逐次実行します。変数やimportは次の入力に引き継がれます。インタプリタは入力文字をエコーしないので、一般のターミナルでは必要ならローカルエコーを有効にしてください。
+
+複数行のスクリプトは `:paste` を送った後に、インデントを維持して入力し、最後に `:end` を送ります。`Ctrl+D` でも終了できます。
+
+```
+:paste
+from machine import Pin
+import time
+led = Pin(13, Pin.OUT)
+for i in range(10):
+    led.toggle()
+    time.sleep(0.5)
+led.off()
+:end
+```
+
+`:end` でその場で実行され、終了時に `[OK]` または `[ERROR]` が表示されます。無限ループの停止には生のCtrl+C（ASCII 0x03）を送信できるターミナルを使用します。Arduino IDEのシリアルモニタはCtrl+Cを送れない場合があるため、pyserial minitermなどを使ってください。停止できない場合はリセットします。WiFiS3呼出しの途中には停止できず、戻ってから反映されます。
+
+### REPLコマンド
+
+| コマンド | 意味 |
+|---|---|
+| `:paste` | 新しいスクリプトを入力（以前のRAM上プログラムを置換） |
+| `:end` | 入力を終了し実行 |
+| `:store` | 入力を終了しRAMに保持（実行しない） |
+| `:run` | 現在のスクリプトを再実行 |
+| `:list` | 現在のスクリプトを表示 |
+| `:save` | RAM上のスクリプトをEEPROMに保存（起動時自動実行） |
+| `:load` | 保存済みスクリプトを読み込み（実行はしない） |
+| `:erase` | 保存済みスクリプトの自動実行を無効化 |
+| `:reset` | VMの変数、文字列を初期化しソケットを閉じる（サーボ信号も停止する。その他のGPIO・Wi-Fi接続は変更しない） |
+| `:help` | ヘルプ |
+
+保存スクリプトは起動から2秒間にシリアル入力を検出すると自動実行をスキップします。保存プログラムが無限ループでもCtrl+Cで停止可能な設計です（実機未検証）。最初は有限ループのサンプルで確認してください。EEPROMは先頭領域を使用します。既存データと競合する可能性があり、保存の途中で電源が切れると以前のプログラムも失うことがあります。書き込み寿命があるため頻繁な保存は避けてください。`:erase` は無効化だけで、内容を安全消去しません。Wi-Fiパスワードを含むスクリプトを保存すると平文で残るため、共有機では保存しないでください。
+
+## 3. PCからファイルを転送
+
+Python + pyserial:
+
+```sh
+python -m pip install pyserial
+python tools/upload.py COM5 examples/blink.py
+```
+
+Mac/Linuxの例:
+
+```sh
+python3 tools/upload.py /dev/ttyACM0 examples/blink.py
+```
+
+正常終了したスクリプトを保存する場合は `--save` を付けます。`--timeout 120` で実行待ちの上限を変更可能です。既定では有限実行のプログラム向けです。`--store` を指定すれば実行せず転送でき、さらに `--save` を付けるとそのままEEPROMに保存できます。接続中の他のシリアルモニタを閉じてから使ってください。長時間実行するコードは対話型ターミナルで送信してください。
+
+```sh
+python -m serial.tools.miniterm COM5 115200 --raw --eol LF
+```
+
+## 4. Pythonサブセット
+
+- int（符号付き32bitの範囲）、float、bool、None、str（バイト列としての文字列）
+- `+ - * / // % **`、比較演算、`and or not`（短絡評価）、文字列連結・添字
+- 変数、単純代入、`+= -= *= /= %=`、`if/elif/else`、`while`、`for ... in range(...)`、`break`、`continue`、`pass`
+- トップレベルの `def`、位置引数、`return`、簡易ローカルスコープ
+- `print`（最大6引数）、`int`、`float`、`bool`、`abs`、`len`、`list`、`dict`、`sum`（数値リスト）
+- 内蔵モジュールのみ `import module`、`from module import name, name`
+- コメント `#`、スペースによるインデント
+
+構文解析は実行する行を順次評価する方式です。未実行ブロックの構文エラーを事前には検出しない場合があります。またエラーになる行の一部が先に実行される場合もあります。Pythonの完全な構文・例外・スコープ互換ではありません。
+
+| API | 動作 |
+|---|---|
+| `Pin(n, Pin.OUT)` / `Pin(n, Pin.IN)` / `Pin(n, Pin.IN, Pin.PULL_UP)` | デジタルGPIO（0～19） |
+| `pin.value()` / `pin.value(0/1)` / `pin.on()` / `pin.off()` / `pin.toggle()` | 読取、出力、反転 |
+| `ADC(14)` または `ADC(Pin(14))` | A0（14）～A5（19） |
+| `adc.read_u16()` | 14bit ADCを0～65535へ換算 |
+| `PWM(Pin(9))` / `pwm.duty_u16(32768)` | PWM対応ピン3,5,6,9,10,11、16bit指定を8bit出力へ換算 |
+| `time.sleep(s)` / `time.sleep_ms(ms)` / `time.ticks_ms()` | 待機、起動後時刻（2^30 ms周期） |
+| `network.WLAN(network.STA_IF)` | Wi-Fi STAインターフェース |
+| `wlan.active()` / `wlan.active(True/False)` | ソフトウェア有効状態（Falseで切断、無線電源OFFは保証しない） |
+| `wlan.connect(ssid, password)` | WiFiS3による同期接続。失敗時に実行停止。開放ネットワークはSSIDのみ |
+| `wlan.disconnect()` / `wlan.isconnected()` | 切断、接続状態 |
+| `wlan.ifconfig()` | IP、ネットマスク、ゲートウェイ、DNSを4要素のタプル風の値として返す（添字、len、表示のみ） |
+
+GPIO番号14～19はA0～A5。外部回路はUNO R4の電圧・電流定格内で利用してください。最初は内蔵LED（13番）で検証してください。
+
+### 仕様上の主な制約
+
+- 1プログラム最大2047バイト（改行込み）、最大96有効行、1行191バイト、最大24グローバル変数、1関数8ローカル変数（引数を含む）、6関数、呼び出し深さ3、式の深さ10、ブロック深さ12。
+- 関数は同じスクリプトの実行中のみ有効。REPLから永続的に呼び出すことはできません。
+- 文字列・識別子共通プール1792バイト。重複を再利用するがGCなし。プールが満杯になったら `:reset` で初期化する。
+- 一般のtuple、class、try/except、標準ライブラリ、キーワード引数、複数行の式、Unicode文字単位の処理は未対応。
+- DAC、PWM周波数設定、汎用TLSソケット、Wi-Fi経由転送、Thonny raw REPL互換は未実装。
+- `wlan.connect()` はMicroPythonとは異なり同期処理、`Pin`の数値などもPicoとは異なる。floatの表示は実機側で小数点以下6桁。整数最小値の直接リテラル `-2147483648` は字句制限により未対応。
+- 言語処理系本体はPC上でsizeof 7728バイト（64bitホスト）、Cortex-M4 ABI向けのヘッダ単体コンパイルで7704バイト。実機のフラッシュ・SRAM・スタック余裕を保証する値ではありません。
+
+## 5. v0.2 ネットワーク機能
+
+Arduino純正WiFiS3の `WiFiClient`、`WiFiServer`、`WiFiUDP` を使用します。ESP32-S3を書き換える必要はありません。最初に `network.WLAN` でWi-Fi接続してください。
+
+```python
+import socket
+s = socket.socket()
+s.connect(('192.168.11.100', 9000))
+s.sendall(b'Hello\n')
+print(s.recv(512))
+s.close()
+```
+
+| API | 動作・制限 |
+|---|---|
+| `socket.socket()` / `socket.socket(socket.AF_INET, socket.SOCK_STREAM)` | IPv4 TCP |
+| `socket.socket(socket.AF_INET, socket.SOCK_DGRAM)` | IPv4 UDP |
+| `s.connect((host, port))` | TCP接続。IPv4文字列・DNS名 |
+| `s.bind(('', port))` / `s.listen(1)` | TCP待ち受け。ワイルドカード・非ゼロポートのみ。backlog値は受理するが設定には使用しない |
+| `s.accept()` | `(接続済みsocket, (peer_ip, peer_port))` を返す。`pair[0]` / `pair[1]` で取得 |
+| `s.send(data)` / `s.sendall(data)` | bytesまたはstr。sendは送信長、sendallは全量送信 |
+| `s.recv(n)` | 最大512バイト。TCPのEOFは `b''`。短い読取りあり |
+| `u.bind(('', port))` | UDPのローカルポート |
+| `u.sendto(data, (host,port))` | UDP送信。未bindの場合はポート0で自動bindを試行。失敗する環境では明示的にbind |
+| `u.recvfrom(n)` | `(bytes, (peer_ip, peer_port))`。1～512バイト。長いパケットは切り捨て。空UDPパケット受信は未対応 |
+| `s.settimeout(seconds)` | 読取り・accept・UDP受信・sendallの無進捗タイムアウト0～60秒（既定5秒）。接続は別途5秒を指定。WiFiS3内部のブロッキング処理中は割込み・期限を厳密には保証できない |
+| `s.close()` | ソケットを閉じる。閉じたハンドルは再利用不可。`:reset` またはWi-Fi切断でも全ソケットを閉じる |
+
+ソケットは合計4個（HTTPも含む）、同時TCP待ち受け1個・UDP1個。`usocket` は `socket` の別名。例外処理が未対応のためエラーはスクリプトを停止します。停止後の残存ソケットは `:reset` で解放できます。
+
+### HTTPクライアント
+
+```python
+import requests
+r = requests.get('http://192.168.11.100:8000/')
+print(r.status_code)
+while True:
+    data = r.read(512)
+    if not data:
+        break
+    print(data)
+r.close()
+```
+
+`requests.post(url, data)` も利用できます。`urequests` は別名。HTTP/1.0リクエストを送り、HTTP/1.0・1.1応答を処理します。Content-Length、接続切断、chunkedの各フレーミングに対応。ヘッダ上限8192バイト・1行511バイト、チャンクサイズ行/トレーラ127バイト。POSTのContent-Typeはtext/plain固定。応答を全量保持する `.text`・`.content`・`.json()` は未実装です。リダイレクト自動追跡、圧縮、任意ヘッダ、認証、持続接続、IPv6は未対応。HTTPは暗号化されないため、資格情報や秘密データを送らず、信頼できるLAN内で試してください。
+
+`bytes` は長さ付きバイナリ型（NULを含む）。`b'...'`、`\xNN`、添字、len、比較、真偽判定、`str.encode()`、`bytes.decode()`（NULなし、UTF-8妥当性検証なし）をサポート。512バイト×6個の参照カウント付き固定バッファを用い、参照のないバッファは再利用します。文字列は識別子と共用する1792バイトプール（GCなし）のため、長時間のストリーミングでは `.decode()` の多用を避け、bytesのまま扱ってください。一般のタプル・アンパック・bytes連結は未対応。
+
+### 動作確認の例
+
+- PCで `python -m http.server 8000 --bind 0.0.0.0` を実行し、Arduinoの `examples/http_get.py` のSSID・パスワード・PCのIPアドレスを編集して実行。PCのファイアウォールでLANからの8000/TCPを許可する。終了したらサーバーを停止する。
+- `examples/http_server.py` を実行し、PCから `curl http://<ArduinoのIP>:8080/` を実行。簡易デモはリクエストヘッダを読み、固定テキストを返します。認証・完全なHTTPサーバー処理はなく、外部公開不可。タイムアウトで停止したら `:reset` して再実行。
+- `examples/tcp_client.py`、`examples/udp_echo.py`、`examples/http_post.py` も同梱。POSTにはPOSTを受け付ける別のサーバーが必要（標準の `http.server` はPOST非対応）。
+
+## 6. v0.3 周辺機器とHTTPS（試作）
+
+### HTTPS
+
+`requests.get("https://example.org/")` / `requests.post(url, data)` は `WiFiSSLClient` を使用します。ポート省略時443。純正ESP32側の標準CAバンドルを使い、検証無効化や平文へのフォールバックは行いません。証明書の妥当性・ホスト名検証は実機の純正ファームウェアに依存し、実機での成功・期限切れ・ホスト名不一致・自己署名証明書の拒否をまだ検証していません。検証が完了するまで機密データを送信しないでください。同時HTTPS接続は1本、総ソケット数4本の枠内です。独自CA・mTLS・一般の `ssl` モジュールは未実装。
+
+### I2C / SPI / UART
+
+固定のハードウェアバス0を使用し、ピン再配置は不可。MicroPython風APIですが、キーワード引数は未対応のため位置引数を使います。同一バスの再初期化は既存のハンドルにも影響します。
+
+| API | 動作・制限 |
+|---|---|
+| `I2C(0, 100000)` | Wire、SDA=A4、SCL=A5、7ビットアドレス8〜119 |
+| `i2c.writeto(addr, data)` / `readfrom(addr, n)` | 最大32バイト |
+| `i2c.writeto_mem(addr, reg, data)` / `readfrom_mem(addr, reg, n)` | 8bitレジスタ、書き込みデータ最大31バイト、読み込み最大32バイト、repeated start |
+| `SPI(0, 1000000, 0, 0)` | SPI、D11 MOSI、D12 MISO、D13 SCK、MSB first、CSは別のPinで制御 |
+| `spi.write(data)` / `spi.read(n, fill)` | 最大512バイト |
+| `spi.transfer(data)` | UnoPython独自API、送受信を同時に行いbytesを返す（MicroPythonのwrite_readintoとは異なる） |
+| `UART(0, 9600)` | Serial1、D0 RX、D1 TX、8N1固定 |
+| `uart.write(data)` / `uart.any()` / `uart.read(n)` | 最大512バイト、受信済みのデータのみ読み取る、データなしはNone |
+
+I2Cのscan、SPIのwrite_readinto、UARTのreadline・timeout設定は未対応。物理配線やバスのタイムアウト、エラーからの復帰は実機未検証。UNO R4は5V GPIOなので、3.3V専用部品への直結は避け、適切なレベル変換を使用してください。
+
+### GPIO割り込み
+
+```python
+from machine import Pin
+import time
+
+def pressed(pin):
+    print("Pressed!")
+
+button = Pin(2, Pin.IN, Pin.PULL_UP)
+button.irq(pressed, Pin.IRQ_FALLING)
+while True:
+    time.sleep_ms(20)
+```
+
+D2/D3のみ。`Pin.IRQ_RISING` (1)、`Pin.IRQ_FALLING` (2)、両エッジ (3)。`button.irq(None)` で解除。Pythonコールバックは割り込みハンドラ内ではなく、次の文の実行境界で遅延実行する。複数エッジは1イベントにまとまる場合がある。sleepや通信などのブロッキング処理中はコールバックが遅れる。スクリプトが終了・停止すると割り込み登録は解除される。関数定義と登録は同じスクリプトで行う。チャタリング対策は別途必要。厳密なパルス計測には不向き。
+
+学習サンプル: `examples/https_get.py`、`i2c_register.py`、`spi_loopback.py`、`uart_loopback.py`、`button_irq.py`。SPI/UARTループバックはボードの電源を切ってから指定の端子を接続してください。
+
+## 7. v0.4 標準WebサーバーとWi-Fi AP
+
+`webserver` はUnoPython独自の内蔵モジュールです。追加ライブラリは不要。`network.AP_IF` と `start_ap` を使うと、ルーターなしでスマートフォンやPCをArduinoに直接接続できます。Arduinoの公式WiFiS3の `beginAP` を利用します。
+
+```python
+import network
+from webserver import Server
+
+ap = network.WLAN(network.AP_IF)
+ap.active(True)
+ap.start_ap('UnoPython-01', 'lesson1234')
+print(ap.ifconfig()[0])
+
+app = Server(80)
+def home():
+    return '<h1>Hello, UnoPython!</h1>'
+app.route('/', home)
+app.run()
+```
+
+1. SSIDとパスワードを各ボード固有のものに変更する（ASCII、SSID最大32文字、パスワード8～63文字、引用符とバックスラッシュ不可）。例のパスワードは実習時に変更してください。
+2. `examples/web_ap.py` を実行し、スマートフォンのWi-Fi設定で作成したSSIDへ接続する。「インターネットなし」と表示されても接続を維持する。
+3. ブラウザに `http://` とシリアルに表示されたIPアドレスを入力する。ポート80以外を指定した場合は `:8080` のように追記。
+4. 終了時はUSBシリアルでCtrl+Cを送る。APを停止するには `ap.active(False)`（実行中と同じ変数が残っている場合）。
+
+既存ルーターにSTA接続した状態でも `Server` を利用できます。APとSTAの同時利用は対象外です。APの `isconnected()` は端末が関連付けられているかを返すもので、AP開始成功は `start_ap` がエラーなしで戻ることにより確認します。`:reset` は物理Wi-Fiを停止しません。必要なら `ap.active(False)` を実行してください。
+
+| API | 動作 |
+|---|---|
+| `Server()` / `Server(port)` | 1サーバーを生成（既定80、1～65535） |
+| `app.route(path, handler)` | GETルート登録 |
+| `app.route(path, handler, 'POST')` | 空ボディのPOSTルート登録 |
+| `app.run()` | 連続待ち受け。接続がない時間は無期限に待機。Ctrl+Cで停止しソケット解放 |
+| `app.serve_once()` | 1接続を処理して待ち受け終了（動作確認向け） |
+
+ルートは最大6個、パス最大95バイト、ハンドラは同じスクリプト内で定義した引数なし関数。戻り値は `str`（HTML）、`bytes`（バイナリ）、`int`/`bool`（数値テキスト）、`None`（空）。GET/POST・HTTP/1.0/1.1、200/400/404/405/408/413/431/500、Content-Length付き応答に対応。クエリ部分は無視。HTTPリクエストのヘッダ全体4096バイト・1行255バイト、ヘッダ受信期限5秒。1接続ずつ処理し、通信切断や不正リクエストでは待ち受けを継続します。Pythonハンドラのエラーは500を返したうえで停止し、シリアルにエラーを出します。WiFiS3内部のブロッキング中の期限・中断は実機要検証です。
+
+**用途の制限:** 教育用の簡易HTTPサーバーであり、TLSサーバー・認証・フォームデータの読み取り・ファイル配信・WebSocketは未実装。POSTはボディが空の場合のみ（例の名前なしボタンで操作）。公開インターネットへは公開しないでください。APに接続できる人が操作可能なので、LED等の低リスクな教材だけに使ってください。GPIO割り込みは待ち受け中にも処理されますが、ハンドラ処理中はサーバーが待たされます。文字列プールのGCはないため、長時間変化する測定値は `return sensor.read_u16()` のように数値を直接返すと文字列プールを消費しません。
+
+サンプル: `web_ap.py`（直接接続）、`web_led.py`（ブラウザからLED点灯・消灯）、`web_adc.py`（LAN内からA0測定値を表示）。
+
+長時間稼働するサーバーをUSBから転送する場合:
+
+```sh
+python tools/upload.py COM5 examples/web_ap.py --store
+```
+
+転送ツール終了後、シリアルターミナルを開き `:run` で起動。電源投入時に自動実行したい場合は、試験機で確認後 `--store --save` で保存します（Wi-FiパスワードはEEPROMに平文保存されるので共有機では注意）。
+
+## 8. ソースとテスト
+
+```
+UnoPython/UnoPython.ino   Arduinoアダプタ、REPL、EEPROM
+UnoPython/UnoVM.h         インタプリタの宣言と固定長メモリ
+UnoPython/UnoVM.cpp       字句・構文解析、式評価、制御構造、組込みAPI
+UnoPython/UnoNet.cpp      ソケット・HTTP(S)・bytes処理
+UnoPython/UnoPeripheral.cpp I2C・SPI・UART・割り込み
+UnoPython/UnoWeb.cpp      内蔵HTTPサーバー
+UnoPython/UnoCollection.cpp リスト・辞書・共有アリーナ・循環参照回収
+examples/                 GPIO・Wi-Fi・TCP・UDP・HTTPのサンプル
+ tools/upload.py           USBシリアル転送
+ tests/test_vm.cpp         模擬GPIO/Wi-Fiを用いた146テスト
+ tests/stubs/              Arduinoスケッチ構文確認用の模擬ヘッダ（実機用ではない）
+```
+
+Linux/macOS/MinGW等で:
+
+```sh
+g++ -std=c++14 -Wall -Wextra -Wpedantic UnoPython/UnoVM.cpp UnoPython/UnoNet.cpp UnoPython/UnoPeripheral.cpp UnoPython/UnoWeb.cpp UnoPython/UnoCollection.cpp tests/test_vm.cpp -o unopython-tests
+./unopython-tests
+```
+
+LinuxのASan/UBSan対応g++なら以下も可能:
+
+```sh
+g++ -std=c++14 -g -fsanitize=address,undefined -fno-omit-frame-pointer UnoPython/UnoVM.cpp UnoPython/UnoNet.cpp UnoPython/UnoPeripheral.cpp UnoPython/UnoWeb.cpp UnoPython/UnoCollection.cpp tests/test_vm.cpp -o unopython-tests
+./unopython-tests
+g++ -x c++ -std=c++11 -Itests/stubs -c UnoPython/UnoPython.ino -o mock_sketch.o
+```
+
+参考（Arduino公式）:
+- https://docs.arduino.cc/hardware/uno-r4-wifi/
+- https://docs.arduino.cc/tutorials/uno-r4-wifi/cheat-sheet/
+- https://docs.arduino.cc/tutorials/uno-r4-wifi/wifi-examples/
+- https://docs.arduino.cc/tutorials/uno-r4-wifi/eeprom/
+- https://github.com/arduino/ArduinoCore-renesas/blob/main/libraries/WiFiS3/src/WiFi.h
+
+- https://github.com/arduino/ArduinoCore-renesas/tree/main/libraries/WiFiS3/src （WiFiClient / WiFiServer / WiFiUDP）
+
+- https://github.com/arduino/ArduinoCore-renesas/blob/main/libraries/WiFiS3/src/WiFiSSLClient.h
+- https://docs.arduino.cc/language-reference/en/functions/external-interrupts/attachInterrupt/
+
+## v0.5 サーボモーター（標準 machine.Servo）
+
+```python
+from machine import Servo
+import time
+s = Servo(9)
+s.write(0)
+time.sleep(1)
+s.write(90)
+time.sleep(1)
+s.write(180)
+time.sleep(1)
+s.detach()
+```
+
+| API | 内容 |
+|---|---|
+| `Servo(9)` / `Servo(Pin(9))` | D2〜D13、最大4台。初期パルス幅1500 µs、標準1000〜2000 µs |
+| `Servo(9, 600, 2400)` | 校正済みのパルス幅範囲を指定（500〜2500 µs内、1500 µsを含む） |
+| `s.write(90)` | 0〜180度を指定。実際の角度は機種・校正に依存 |
+| `s.write_us(1500)` | 設定範囲内のパルス幅をµs単位で指定 |
+| `s.read()` / `s.read_us()` | 最後に指示した角度・パルス幅。実測位置ではない |
+| `s.detach()` / `s.deinit()` | 信号を停止、ピンをLOWにし、枠を解放 |
+
+`Servo` は Arduino公式Servoのタイマー駆動を利用します。50 Hz相当の信号はPythonが待機中でも継続します。`Ctrl+C` だけではサーボ信号は停止しません。`s.detach()` または `:reset` で停止してください。停止は電源遮断や機械的な非常停止ではありません。初期化時にサーボが動くことがあります。最初は負荷を外し、狭い範囲から確認してください。
+
+外部の適切な5 V電源（サーボ定格・電流に合わせる）を使い、電源GNDとArduino GNDを共通にし、信号線をD9へ接続します。外部電源の正極をArduinoの5 Vピンにつなぐ必要はありません。サーボとPWM・SPI等で同じピンを共用しないでください。タイマー競合や4台同時実機動作は未検証です。一般PWMの周波数変更はまだ未実装です。
+
+`examples/servo.py` は往復、`examples/web_servo.py` はAPとWebサーバーでブラウザから角度を操作する例です。APは教材用の例で、外部公開しないでください。
+
+## v0.6 リスト・辞書と軽量化
+
+```python
+from machine import ADC
+sensor = ADC(14)
+data = []
+for i in range(10):
+    data.append(sensor.read_u16())
+print(sum(data) / len(data))
+info = {"count": len(data), "average": sum(data) / len(data)}
+print(info["average"])
+```
+
+- `[]`、`{key: value}`、入れ子、末尾カンマ、負のリスト添字、単純な添字代入（`d['a'][0] = 1` を含む）、`len`、真偽値、等値比較、`in` / `not in`、`for` に対応。代入は参照共有（浅いコピーは `list(a)` / `dict(d)`）。
+- リスト: `append`、`pop([index])`、`clear`、`list()`、`list(a)`、数値リストの `sum(a)`。辞書: `get(key[,default])`、`pop(key[,default])`、`clear`、`keys()`、`values()`、`dict()`、`dict(d)`。`keys()` と `values()` はCPythonの動的viewではなくリストのスナップショット。辞書は挿入順。辞書のキーは数値、str、bytes、None。
+- 共有メモリ上の最大12コンテナ、64セル（リスト要素1セル、辞書1組2セル）。他にコレクションがなければリスト64要素または辞書32組。ネスト・コピー・keys()等も同じ上限を消費。容量超過はエラー。循環参照も回収し、使用されないbytesの参照も解放する。文字列・識別子プールは従来同様GCなし。
+- スライス、内包表記、`del`、`extend`、`insert`、`sort`、`items()`、添字の複合代入、一般tuple、完全なPython互換は未対応。辞書の反復中に構造を変更しないこと。文字列はバイト単位。
+- 識別子を文字列プールに共通化、ソース位置を16 bitオフセット化、変数名と値を別配列にしてアラインメントの無駄を削減。従来のGPIO・Servo・通信機能、ソース長・行数・変数数・ソケット数・bytesバッファ数の上限は維持。
+
+| VM本体（sizeof） | v0.5 | v0.6 |
+|---|---:|---:|
+| x86-64 Linux g++ | 9160 B | 7728 B |
+| Cortex-M4 ABI (Clang, freestanding, ヘッダ単体) | 8376 B | 7704 B |
+
+上記は静的VMオブジェクトのみ。プログラムバッファ、Arduino Core、WiFiS3、実行スタック、実際のFlash消費量は含まない。機能追加でコード量は増加しており、ファームウェア全体の軽量化は未検証。
+
+`examples/list_adc.py`、`examples/dict_led.py` を追加。
