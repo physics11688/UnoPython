@@ -1,0 +1,149 @@
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+
+// All persistent VM storage is bounded. Hardware access is injected by the host.
+struct UnoIO {
+  virtual void text(const char*)=0;
+  virtual void number(double,bool)=0;
+  virtual bool interrupted()=0;
+  virtual void pause(uint32_t ms)=0;
+  virtual uint32_t ticks()=0;
+  virtual void mode(int pin,int mode)=0;
+  virtual int read(int pin)=0;
+  virtual void write(int pin,int value)=0;
+  virtual int adc(int pin)=0;
+  virtual void pwm(int pin,int duty)=0;
+  virtual bool servoAttach(int,int,int,int){return false;}
+  virtual void servoPulse(int,int){}
+  virtual void servoDetach(int,int){}
+  virtual bool wifiConnect(const char*,const char*)=0;
+  virtual void wifiDisconnect()=0;
+  virtual bool wifiConnected()=0;
+  virtual bool wifiStartAP(const char*,const char*){return false;}
+  virtual void wifiStopAP(){}
+  virtual bool wifiAPRunning(){return false;}
+  virtual bool wifiAPHasClient(){return false;}
+  bool wifiReady(){return wifiConnected()||wifiAPRunning();}
+  virtual void wifiConfig(uint8_t out[4][4])=0;
+  // -2: would block, -1: error, 0: TCP EOF.
+  virtual bool tlsConnect(int,const char*,uint16_t){return false;}
+  virtual bool busBegin(int,uint32_t,int,int){return false;}
+  virtual int i2cWrite(int,const uint8_t*,size_t,bool){return -1;}
+  virtual int i2cRead(int,uint8_t*,size_t){return -1;}
+  virtual int spiTransfer(const uint8_t*,uint8_t*,size_t){return -1;}
+  virtual int uartRead(uint8_t*,size_t){return -1;}
+  virtual int uartWrite(const uint8_t*,size_t){return -1;}
+  virtual int uartAny(){return -1;}
+  virtual bool irqAttach(int,int){return false;}
+  virtual void irqDetach(int){}
+  virtual bool irqTake(int){return false;}
+  virtual bool netConnect(int,const char*,uint16_t){return false;}
+  virtual bool netListen(int,uint16_t){return false;}
+  virtual int netAccept(int,int,uint8_t[4],uint16_t&){return -1;}
+  virtual bool netBindUDP(int,uint16_t){return false;}
+  virtual int netSend(int,const uint8_t*,size_t){return -1;}
+  virtual int netRead(int,uint8_t*,size_t){return -1;}
+  virtual int netSendTo(int,const char*,uint16_t,const uint8_t*,size_t){return -1;}
+  virtual int netRecvFrom(int,uint8_t*,size_t,uint8_t[4],uint16_t&){return -1;}
+  virtual void netClose(int){}
+  virtual ~UnoIO(){}
+};
+
+class UnoVM {
+public:
+  static const int SOURCE=2048, MAXLINES=96, MAXLINE=192;
+  explicit UnoVM(UnoIO& io):io(io){reset();}
+  void reset();
+  bool execute(char* source,bool interactive=false); // modifies source in place
+  const char* error() const {return err;}
+  int errorLine() const {return errLine;}
+private:
+  enum Type:uint8_t {NONE,INT,FLOAT,BOOL,STR,PIN,WLAN,MOD,NATIVE,IPTUP,BYTES,ADDR,SOCK,RESPONSE,ACCEPTED,DGRAM,BUS,WEB,SERVO,LIST,DICT,COLMETHOD};
+  enum Mod {MACHINE=1,TIME,NETWORK,SOCKET,REQUESTS,WEBSERVER};
+  enum Native {PRINT=1, PIN_C, ADC_C, PWM_C, SLEEP, SLEEP_MS,TICKS_MS,WLAN_C,INT_C,FLOAT_C,BOOL_C,ABS_C,LEN_C,
+    P_VALUE,P_ON,P_OFF,P_TOGGLE,P_READ,P_DUTY,W_ACTIVE,W_CONNECT,W_DISCONNECT,W_CONNECTED,W_CONFIG, S_C,S_CONNECT,S_BIND,S_LISTEN,S_ACCEPT,S_SEND,S_SENDALL,S_RECV,S_SENDTO,S_RECVFROM,S_CLOSE,S_TIMEOUT,H_GET,H_POST,H_READ,H_CLOSE, I2C_C=60,SPI_C,UART_C,I_WRITE,I_READ,I_WRITEMEM,I_READMEM,SP_WRITE,SP_READ,SP_TRANSFER,U_WRITE,U_READ,U_ANY,P_IRQ,WEB_C=80,WEB_ROUTE,WEB_RUN,WEB_ONCE,W_START_AP,SERVO_C=85,SERVO_WRITE,SERVO_US,SERVO_READ,SERVO_READ_US,SERVO_DETACH,LIST_C,DICT_C,SUM_C};
+  static constexpr int MAX_PACKET=512, BYTE_SLOTS=6, NET_SLOTS=4;
+  struct ByteBlock {uint16_t refs=0,len=0,port=0;uint8_t ip[4]={},data[MAX_PACKET]={};};
+  struct Collection {uint16_t refs=0;uint8_t type=0,head=254,len=0;};
+  struct Val {
+    union {double n;uint16_t s[4];ByteBlock* bytes;Collection* col;};
+    uint32_t tag=0;uint8_t t=NONE,aux=0;
+    Val():n(0){} Val(const Val& o):n(0),tag(o.tag),t(o.t),aux(o.aux){copy(o);}
+    void copy(const Val& o){if(o.t==LIST||o.t==DICT||o.t==COLMETHOD){col=o.col;if(col)++col->refs;}else if(o.t==BYTES||o.t==DGRAM){bytes=o.bytes;if(bytes)++bytes->refs;}else if(o.t==STR||o.t==IPTUP||o.t==ADDR||o.t==ACCEPTED){for(int i=0;i<4;i++)s[i]=o.s[i];}else n=o.n;}
+    void release(){if((t==LIST||t==DICT||t==COLMETHOD)&&col)--col->refs;else if((t==BYTES||t==DGRAM)&&bytes)--bytes->refs;}
+    ~Val(){release();}
+    Val& operator=(const Val& o){if(this!=&o){release();tag=o.tag;t=o.t;aux=o.aux;copy(o);}return *this;}
+  };
+  enum NetMode:uint8_t {FREE,TCP_NEW,TCP_BOUND,TCP_STREAM,TCP_LISTEN,UDP_NEW,UDP_BOUND,HTTP_STREAM};
+  struct NetState {uint32_t generation=0,timeout=5000,remaining=0,chunk=0;uint16_t port=0,status=0;uint8_t mode=FREE;bool sized=false,chunked=false,done=false,chunkCRLF=false;};
+  ByteBlock bytePool[BYTE_SLOTS];
+  static constexpr int COL_SLOTS=12,CELL_SLOTS=64;
+  enum :uint8_t {CELL_END=254,CELL_FREE=255};
+  Collection collections[COL_SLOTS]; Val cells[CELL_SLOTS]; uint8_t links[CELL_SLOTS];
+  void collect(); void clearCollections(); Val newCollection(Type); bool addItem(Val,Val,Val);
+  int itemCell(Val,int); int dictCell(Val,Val); bool keyOK(Val); bool equal(Val,Val,int=0);
+  Val subscript(Val,Val); bool putItem(Val,Val,Val); Val collectionMember(Val,const char*); Val collectionCall(Val,Val*,int);
+  bool contains(Val,Val); void showCollection(Val,int); Val iterationItem(Val,int);
+  NetState nets[NET_SLOTS];uint32_t nextHandle=0;
+  Val makeBytes(const uint8_t*,size_t);Val bytesBuffer();Val address(const char*,int);Val peerAddress(const uint8_t*,uint16_t);
+  Val index(Val,int);int length(Val);bool payload(Val,const uint8_t*&,size_t&);
+  int allocNet(NetMode);int netSlot(uint32_t);uint32_t handle(int);void closeNet(int);void closeAll();
+  int readNet(int,uint8_t*,size_t);bool sendAll(int,const uint8_t*,size_t);bool httpLine(int,char*,size_t,size_t&);
+  Val httpRequest(bool,Val*,int);Val httpRead(int,size_t);Val netCall(int,Val,Val*,int);static int module(const char*);
+  Val peripheralCall(int,Val,Val*,int);
+  static constexpr int SERVO_SLOTS=4;
+  struct ServoState {uint32_t tag=0;int16_t pin=-1,lo=1000,hi=2000,pulse=1500;};
+  ServoState servos[SERVO_SLOTS];uint32_t nextServo=0;
+  bool servoPinBusy(int) const;
+  void clearServos();
+  Val servoCall(int,Val,Val*,int);
+  int8_t irqHandlers[2]={-1,-1};bool inIRQ=false;void clearIRQ();void dispatchIRQ();
+  struct Line {uint16_t offset; uint8_t indent; uint8_t num;};
+  struct Func { uint16_t name,args[4]; uint8_t argc; uint8_t first,end; };
+  enum Flow {NORMAL,BREAK,CONTINUE,RETURN,FAILED};
+  struct Result { Flow flow; Val value; };
+  struct Frame {Val vars[8]; uint16_t names[8]; uint8_t count;};
+  UnoIO& io;
+  Val globals[24]; uint16_t globalNames[24]; uint8_t globalCount;
+  Frame frames[3]; uint8_t frameCount;
+  Line lines[MAXLINES]; char* sourceBase=nullptr; int lineCount;
+  Func funcs[6]; uint8_t funcCount;
+  char strings[1792]; uint16_t used;
+  const char* err; int errLine, currentLine, exprDepth, blockDepth;
+  bool stationActive,apActive=false;
+  struct Route {uint16_t path;uint8_t function;bool post;};
+  Route routes[6];uint8_t routeCount=0;uint32_t webId=0;uint16_t webPort=80;bool webRunning=false;
+  Val webCall(int,Val,Val*,int);
+  bool webServe(int,bool);
+  void webClient(int);
+  bool webReply(int,int,const char*,const uint8_t*,size_t);
+  static Val val(Type t=NONE,double n=0);
+  bool fail(const char*);
+  bool truth(Val);
+  bool numeric(Val);
+  bool whole(Val);
+  Val str(const char*);
+  const char* cstr(Val);
+  void show(Val,bool repr=false,int depth=0);
+  bool get(const char*,Val&);
+  bool set(const char*,Val);
+  bool prepare(char*);
+  int blockEnd(int,int);
+  Result run(int,int,int,bool);
+  Result statement(int&,int,int,bool);
+  Val call(Val,Val*,int);
+  Val member(Val,const char*);
+  Val functionCall(int,Val*,int);
+  static bool identStart(char); static bool identChar(char);
+  static void ws(const char*&); static bool word(const char*&,const char*);
+  static bool symbol(const char*&,const char*); static bool identifier(const char*&,char*,size_t);
+  static bool end(const char*); static bool colon(const char*);
+  struct Parser {
+    UnoVM& m; const char* p;
+    Parser(UnoVM& m,const char* p):m(m),p(p){}
+    Val expr(bool=true); Val logicOr(bool); Val logicAnd(bool); Val logicNot(bool);
+    Val comparison(bool); Val sum(bool); Val product(bool); Val unary(bool); Val power(bool); Val atom(bool);
+    Val calc(Val,Val,const char*); Val compare(Val,Val,const char*);
+  };
+};
