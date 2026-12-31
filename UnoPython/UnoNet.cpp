@@ -6,19 +6,45 @@
 #include <math.h>
 
 int UnoVM::module(const char* n){return !strcmp(n,"machine")?MACHINE:!strcmp(n,"time")?TIME:!strcmp(n,"network")?NETWORK:!strcmp(n,"socket")||!strcmp(n,"usocket")?SOCKET:!strcmp(n,"requests")||!strcmp(n,"urequests")?REQUESTS:!strcmp(n,"webserver")?WEBSERVER:!strcmp(n,"math")?MATH:0;}
-UnoVM::Val UnoVM::bytesBuffer(){collect();for(auto& b:bytePool)if(!b.refs){b.refs=1;b.len=0;b.port=0;Val v;v.t=BYTES;v.bytes=&b;return v;}fail("bytes pool full (6 live buffers)");return val();}
+UnoVM::Val UnoVM::bytesBuffer(){for(int attempt=0;attempt<2;attempt++){for(auto& b:bytePool)if(!b.refs){b.refs=1;b.len=0;b.port=0;Val v;v.t=BYTES;v.bytes=&b;return v;}if(!attempt)collect();}fail("bytes pool full (6 live buffers)");return val();}
 UnoVM::Val UnoVM::makeBytes(const uint8_t* p,size_t n){if(n>MAX_PACKET){fail("bytes limit 512");return val();}Val v=bytesBuffer();if(v.t==BYTES){if(n)memcpy(v.bytes->data,p,n);v.bytes->len=n;}return v;}
 UnoVM::Val UnoVM::address(const char* host,int port){Val v=val(ADDR);v.s[0]=str(host).s[0];v.s[1]=port;return v;}
 UnoVM::Val UnoVM::peerAddress(const uint8_t* ip,uint16_t port){char b[16];snprintf(b,sizeof b,"%u.%u.%u.%u",(unsigned)ip[0],(unsigned)ip[1],(unsigned)ip[2],(unsigned)ip[3]);return address(b,port);}
-int UnoVM::length(Val v){switch(v.t){case LIST:case DICT:return v.col->len;case STR:return strlen(cstr(v));case BYTES:return v.bytes->len;case IPTUP:return 4;case ADDR:case ACCEPTED:case DGRAM:return 2;default:return -1;}}
+int UnoVM::length(const Val& v){switch(v.t){case LIST:case DICT:return v.col->len;case STR:return strlen(cstr(v));case BYTES:return v.bytes->len;case IPTUP:return 4;case ADDR:case ACCEPTED:case DGRAM:return 2;default:return -1;}}
 UnoVM::Val UnoVM::index(Val v,int i){int n=length(v);if(i<0)i+=n;if(i<0||i>=n){fail("index out of range or not indexable");return val();}if(v.t==BYTES)return val(INT,v.bytes->data[i]);if(v.t==STR){char b[2]={cstr(v)[i],0};return str(b);}if(v.t==ADDR&&i==1)return val(INT,v.s[1]);if(v.t==ADDR||v.t==IPTUP){Val r=val(STR);r.s[0]=v.s[i];return r;}if(v.t==ACCEPTED){if(!i){Val r=val(SOCK);r.tag=v.tag;return r;}Val r=val(ADDR);r.s[0]=v.s[0];r.s[1]=v.s[1];return r;}if(v.t==DGRAM){if(!i){v.t=BYTES;return v;}return peerAddress(v.bytes->ip,v.bytes->port);}return val();}
-bool UnoVM::payload(Val v,const uint8_t*& p,size_t& n){if(v.t==BYTES){p=v.bytes->data;n=v.bytes->len;return true;}if(v.t==STR){p=(const uint8_t*)cstr(v);n=strlen(cstr(v));return true;}return fail("expected bytes or str");}
+bool UnoVM::payload(const Val& v,const uint8_t*& p,size_t& n){if(v.t==BYTES){p=v.bytes->data;n=v.bytes->len;return true;}if(v.t==STR){p=(const uint8_t*)cstr(v);n=strlen(cstr(v));return true;}return fail("expected bytes or str");}
 int UnoVM::allocNet(NetMode mode){for(int i=0;i<NET_SLOTS;i++)if(nets[i].mode==FREE){nets[i]=NetState();if(++nextHandle==0)++nextHandle;nets[i].generation=nextHandle;nets[i].mode=mode;return i;}fail("socket table full (4 sockets)");return -1;}
 uint32_t UnoVM::handle(int i){return nets[i].generation;}
 int UnoVM::netSlot(uint32_t h){for(int i=0;i<NET_SLOTS;i++)if(nets[i].mode!=FREE&&nets[i].generation==h)return i;fail("socket is closed");return -1;}
 void UnoVM::closeNet(int i){if(nets[i].mode!=FREE){io.netClose(i);nets[i].mode=FREE;}}
 void UnoVM::closeAll(){for(int i=0;i<NET_SLOTS;i++)closeNet(i);}
-int UnoVM::readNet(int k,uint8_t* p,size_t n){if(!n)return 0;uint32_t start=io.ticks();while(true){if(io.interrupted()){fail("KeyboardInterrupt");return -1;}int r=io.netRead(k,p,n);if(r>=0&&size_t(r)<=n)return r;if(r!=-2){fail("socket read failed");return -1;}if((uint32_t)(io.ticks()-start)>=nets[k].timeout){fail("socket timeout");return -1;}io.pause(1);}}
+int UnoVM::readNetRaw(int k,uint8_t* p,size_t n){if(!n)return 0;uint32_t start=io.ticks();while(true){if(io.interrupted()){fail("KeyboardInterrupt");return -1;}int r=io.netRead(k,p,n);if(r>=0&&size_t(r)<=n)return r;if(r!=-2){fail("socket read failed");return -1;}if((uint32_t)(io.ticks()-start)>=nets[k].timeout){fail("socket timeout");return -1;}io.pause(1);}}
+// A header refill may also read body bytes. Keep the remainder on this socket,
+// not in a VM-global buffer, so multiple in-flight HTTP responses cannot mix.
+int UnoVM::httpByte(int k){
+ NetState& s=nets[k];
+ if(s.rxPos==s.rxEnd){
+  if(s.rxFault){fail("socket read failed");return -1;}
+  int r=readNetRaw(k,s.rx,sizeof s.rx);
+  if(r<=0)return r==0?-2:-1;
+  s.rxPos=0;s.rxEnd=(uint8_t)r;
+ }
+ return s.rx[s.rxPos++];
+}
+int UnoVM::readNet(int k,uint8_t* p,size_t n){
+ if(!n)return 0;
+ NetState& s=nets[k];size_t buffered=(size_t)(s.rxEnd-s.rxPos);
+ if(!buffered){if(s.rxFault){fail("socket read failed");return -1;}return readNetRaw(k,p,n);}
+ if(io.interrupted()){fail("KeyboardInterrupt");return -1;}
+ if(buffered>n)buffered=n;
+ memcpy(p,s.rx+s.rxPos,buffered);s.rxPos+=(uint8_t)buffered;
+ // As with recv(), never wait for more data after having received some.
+ if(buffered==n)return (int)buffered;
+ int r=io.netRead(k,p+buffered,n-buffered);
+ if(r>0&&(size_t)r<=n-buffered)return (int)buffered+r;
+ if(r!=-2&&r!=0)s.rxFault=true;
+ return (int)buffered;
+}
 bool UnoVM::sendAll(int k,const uint8_t* p,size_t n){uint32_t start=io.ticks();while(n){if(io.interrupted())return fail("KeyboardInterrupt");int r=io.netSend(k,p,n);if(r>0&&size_t(r)<=n){p+=r;n-=r;start=io.ticks();}else if(r==0||r==-2){if((uint32_t)(io.ticks()-start)>=nets[k].timeout)return fail("socket timeout");io.pause(1);}else return fail("socket write failed");}return true;}
 static bool safeHost(const char* s){size_t n=strlen(s);if(!n||n>127)return false;for(;*s;s++)if(!isalnum((unsigned char)*s)&&*s!='.'&&*s!='-')return false;return true;}
 UnoVM::Val UnoVM::netCall(int id,Val f,Val* a,int n){
@@ -37,7 +63,7 @@ UnoVM::Val UnoVM::netCall(int id,Val f,Val* a,int n){
  fail("invalid socket state, arguments or read size (0..512)");return val();
 }
 // HTTP header lines are bounded. CRLF is mandatory; header budget prevents oversized responses.
-bool UnoVM::httpLine(int k,char* b,size_t cap,size_t& budget){size_t n=0;while(budget){uint8_t ch;int r=readNet(k,&ch,1);if(r!=1)return fail("unexpected HTTP EOF");--budget;if(ch=='\r'){if(!budget)return fail("HTTP header budget exceeded");if(readNet(k,&ch,1)!=1||ch!='\n')return fail("invalid HTTP CRLF");--budget;b[n]=0;return true;}if(ch=='\n'||ch==0||n+1>=cap)return fail("invalid or oversized HTTP line");b[n++]=ch;}return fail("HTTP header budget exceeded");}
+bool UnoVM::httpLine(int k,char* b,size_t cap,size_t& budget){size_t n=0;while(budget){int ch=httpByte(k);if(ch<0)return fail("unexpected HTTP EOF");--budget;if(ch=='\r'){if(!budget)return fail("HTTP header budget exceeded");if(httpByte(k)!='\n')return fail("invalid HTTP CRLF");--budget;b[n]=0;return true;}if(ch=='\n'||ch==0||n+1>=cap)return fail("invalid or oversized HTTP line");b[n++]=ch;}return fail("HTTP header budget exceeded");}
 static bool equalCI(const char* a,const char* b){while(*a&&*b){if(tolower((unsigned char)*a++)!=tolower((unsigned char)*b++))return false;}return !*a&&!*b;}
 static bool parseNum(const char* p,unsigned base,uint32_t& v){if(!*p)return false;v=0;while(*p){unsigned d;char c=*p++;if(c>='0'&&c<='9')d=c-'0';else if(c>='a'&&c<='f')d=c-'a'+10;else if(c>='A'&&c<='F')d=c-'A'+10;else return false;if(d>=base||v>(UINT32_MAX-d)/base)return false;v=v*base+d;}return true;}
 UnoVM::Val UnoVM::httpRequest(bool post,Val* a,int n){

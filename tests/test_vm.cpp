@@ -22,13 +22,13 @@ struct Mock:UnoIO{
  bool wifiAPRunning()override{return ap;}
  bool wifiAPHasClient()override{return ap&&apClient;}
  void wifiConfig(uint8_t o[4][4])override{uint8_t x[4][4]={{192,168,1,50},{255,255,255,0},{192,168,1,1},{1,1,1,1}};memcpy(o,x,sizeof x);}
- std::string incoming, sent, host; size_t pos=0;bool block=false, partial=false;size_t readLimit=512;int acceptWait=0,accepted=0,blockAfter=-1;bool sendFail=false,readBlock=false;int closed=0;uint16_t port=0;
+ std::string incoming, sent, host; size_t pos=0;bool block=false, partial=false;size_t readLimit=512;int netReadCalls=0;bool netReadFail=false;int acceptWait=0,accepted=0,blockAfter=-1;bool sendFail=false,readBlock=false;int closed=0;uint16_t port=0;
  bool netConnect(int,const char* h,uint16_t p)override{host=h;port=p;pos=0;sent.clear();return true;}
  bool netListen(int,uint16_t p)override{port=p;return true;}
  int netAccept(int,int,uint8_t ip[4],uint16_t& p)override{if(block||acceptWait-->0||(blockAfter>=0&&accepted>=blockAfter))return -2;++accepted;ip[0]=10;ip[1]=0;ip[2]=0;ip[3]=2;p=12345;pos=0;return 1;}
  bool netBindUDP(int,uint16_t p)override{port=p;return true;}
  int netSend(int,const uint8_t* p,size_t n)override{if(sendFail)return -1;if(partial&&n>3)n=3;sent.append((const char*)p,n);return n;}
- int netRead(int,uint8_t* p,size_t n)override{if(block||readBlock)return -2;if(n>readLimit)n=readLimit;if(n>incoming.size()-pos)n=incoming.size()-pos;if(n){memcpy(p,incoming.data()+pos,n);pos+=n;}return n;}
+ int netRead(int,uint8_t* p,size_t n)override{++netReadCalls;if(netReadFail)return -1;if(block||readBlock)return -2;if(n>readLimit)n=readLimit;if(n>incoming.size()-pos)n=incoming.size()-pos;if(n){memcpy(p,incoming.data()+pos,n);pos+=n;}return n;}
  int netSendTo(int,const char* h,uint16_t p,const uint8_t* b,size_t n)override{host=h;port=p;sent.assign((const char*)b,n);return n;}
  int netRecvFrom(int,uint8_t* p,size_t n,uint8_t ip[4],uint16_t& port)override{if(block)return -2;ip[0]=10;ip[1]=0;ip[2]=0;ip[3]=3;port=42;if(n>incoming.size())n=incoming.size();memcpy(p,incoming.data(),n);return n;}
  void netClose(int)override{closed++;}
@@ -209,6 +209,39 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  error("print('good') # preserve this\n\tbad","spaces for indentation");
  char repeat[]="print('same#') # trailing comment\r\n";
  io.out.clear();assert(vm.execute(repeat)&&vm.execute(repeat));assert(io.out=="same#\nsame#\n");assert(!strcmp(repeat,"print('same#') # trailing comment\r\n"));count++;
+ vm.reset();io.connected=true;io.ap=false;
+ io.incoming="HTTP/1.1 200 OK\r\nX-Padding: "+std::string(180,'a')+"\r\nContent-Length: 5\r\n\r\nabcde";
+ io.netReadCalls=0;
+ test("import requests\nr=requests.get('http://x/')\nprint(r.read(0),r.read(5),r.read(5))\nr.close()","b'' b'abcde' b''\n");
+ assert(io.netReadCalls==(int)((io.incoming.size()+63)/64));
+ std::cout<<"Buffered HTTP: "<<io.incoming.size()<<" wire bytes, "<<io.netReadCalls<<" transport reads\n";
+ io.readLimit=1;
+ io.incoming="HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n";
+ test("r=requests.get('http://x/')\nwhile True:\n    b=r.read(1)\n    if not b:\n        break\n    print(b)\nr.close()","b'a'\nb'b'\nb'c'\nb'd'\nb'e'\n");
+ io.readLimit=512;
+ io.incoming="HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\none";
+ test("r1=requests.get('http://a/')","");
+ io.incoming="HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\ntwo";
+ test("r2=requests.get('http://b/')\nprint(r1.read(3),r2.read(3))\nr1.close()\nr2.close()","b'one' b'two'\n");
+ io.incoming="HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\na";
+ test("r=requests.get('http://x/')","");
+ io.netReadFail=true;
+ test("print(r.read(5))","b'a'\n");
+ error("r.read(4)","socket read failed");io.netReadFail=false;
+ io.incoming="HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nnew";
+ test("r=requests.get('http://x/')\nprint(r.read(3))\nr.close()","b'new'\n");
+ vm.reset();
+ test("a=[1,2,3]\na.pop()\na.append(4)\na.pop(0)\na.append(5)\nprint(a)\na.clear()\na.append(6)\nprint(a)","[2, 4, 5]\n[6]\n");
+ test("d={'a':1,'b':2}\nd.pop('b')\nd['c']=3\nd.pop('a')\nd['d']=4\nprint(d)\nd.clear()\nd['e']=5\nprint(d)","{'c': 3, 'd': 4}\n{'e': 5}\n");
+ test("print((-2147483647-1)%-1, 7//-3, 7%-3, -7//3, -7%3)","0 -3 -2 -3 2\n");
+ error("(-2147483647-1)//-1","out of range");
+ error("2147483647+1","out of range");
+ error("50000*50000","out of range");
+ error("2147483648","literal out of range");
+ test("print(1<=2<3, 3>=2>1, 1!=2, 2==2, 2**3**2, 4.5/2)","True True True True 512 2.25\n");
+ test("print(000, 2147483647, -2147483647)","0 2147483647 -2147483647\n");
+ test("print(str(-2147483647-1),str(0),str(2147483647))","-2147483648 0 2147483647\n");
+ error("01","leading zero");
  vm.reset();
  std::cout<<count<<" tests passed; UnoVM sizeof on host = "<<sizeof(UnoVM)<<" bytes\n";
 }

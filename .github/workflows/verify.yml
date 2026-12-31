@@ -17,6 +17,10 @@ jobs:
           ./unopython-tests
       - name: Compile the sketch with mock hardware headers
         run: g++ -x c++ -std=c++11 -Itests/stubs -c UnoPython/UnoPython.ino -o mock_sketch.o
+      - name: Run host performance benchmark (informational)
+        run: |
+          g++ -O2 -std=c++11 UnoPython/*.cpp tests/bench_vm.cpp -o unopython-bench
+          ./unopython-bench
   uno-r4-wifi:
     runs-on: ubuntu-latest
     timeout-minutes: 20

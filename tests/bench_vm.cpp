@@ -1,0 +1,47 @@
+// Repeatable host-side interpreter benchmarks; no hardware latency included.
+#include "../UnoPython/UnoVM.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+
+struct BenchIO : UnoIO {
+ double result=0;
+ void text(const char*) override {}
+ void number(double n,bool) override {result=n;}
+ bool interrupted() override {return false;}
+ void pause(uint32_t) override {}
+ uint32_t ticks() override {return 0;}
+ void mode(int,int) override {}
+ int read(int) override {return 0;}
+ void write(int,int) override {}
+ int adc(int) override {return 32768;}
+ void pwm(int,int) override {}
+ bool wifiConnect(const char*,const char*) override {return false;}
+ void wifiDisconnect() override {}
+ bool wifiConnected() override {return false;}
+ void wifiConfig(uint8_t o[4][4]) override {memset(o,0,16);}
+};
+
+int main(){
+ struct Case{const char* name;const char* source;double expected;};
+ const Case cases[]={
+  {"integer loop","total=0\nfor i in range(100000):\n    total+=(i%10)*3+1\nprint(total)",1450000},
+  {"list allocation + append","total=0\nfor i in range(3000):\n    a=[]\n    for j in range(48):\n        a.append(j)\n    total+=sum(a)\nprint(total)",3384000},
+  {"bytes allocation","total=0\nfor i in range(100000):\n    b=b'abcdef'\n    total+=len(b)\nprint(total)",600000},
+  {"string conversion","total=0\nfor i in range(10000):\n    s=str(i)\n    total+=len(s)\nprint(total)",38890},
+  {"dictionary lookup","d={'one':1,'two':2,'three':3,'four':4}\ntotal=0\nfor i in range(100000):\n    total+=d['four']\nprint(total)",400000}
+ };
+ for(const auto& c:cases){
+  double times[5]={};
+  for(double& ms:times){
+   BenchIO io;UnoVM vm(io);char source[UnoVM::SOURCE];strcpy(source,c.source);
+   auto a=std::chrono::steady_clock::now();bool ok=vm.execute(source);auto b=std::chrono::steady_clock::now();
+   if(!ok||io.result!=c.expected){fprintf(stderr,"%s: expected %.0f, got %.0f (%s)\n",c.name,c.expected,io.result,vm.error()?vm.error():"ok");return 1;}
+   ms=std::chrono::duration<double,std::milli>(b-a).count();
+  }
+  std::sort(times,times+5);printf("%-26s %8.2f ms (median 5)\n",c.name,times[2]);
+ }
+ printf("VM size: %zu bytes\n",sizeof(UnoVM));
+}

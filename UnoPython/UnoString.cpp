@@ -43,7 +43,7 @@ void UnoVM::compactStrings(Val* root){
     }
     src+=len;
   }
-  used=dest;
+  used=dest;clearStringCache();
 }
 
 // Portable float-to-text (including targets with integer-only printf).
@@ -54,7 +54,14 @@ UnoVM::Val UnoVM::scalarString(Val v){
   if(v.t==NONE)return str("None");
   if(v.t==BOOL)return str(v.n?"True":"False");
   char b[40];
-  if(v.t==INT){snprintf(b,sizeof b,"%ld",(long)v.n);return str(b);}
+  if(v.t==INT){
+    int32_t value=(int32_t)v.n;
+    uint32_t mag=value<0?0u-(uint32_t)value:(uint32_t)value;
+    char* q=b+sizeof b;*--q=0;
+    do{*--q=(char)('0'+mag%10);mag/=10;}while(mag);
+    if(value<0)*--q='-';
+    return str(q);
+  }
   if(v.t!=FLOAT){fail("str expects a scalar value");return val();}
   if(!isfinite(v.n)){fail("nonfinite float");return val();}
   if(v.n==0)return str(signbit(v.n)?"-0.0":"0.0");

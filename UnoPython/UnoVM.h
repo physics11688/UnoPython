@@ -66,7 +66,7 @@ private:
     P_VALUE,P_ON,P_OFF,P_TOGGLE,P_READ,P_DUTY,W_ACTIVE,W_CONNECT,W_DISCONNECT,W_CONNECTED,W_CONFIG, S_C,S_CONNECT,S_BIND,S_LISTEN,S_ACCEPT,S_SEND,S_SENDALL,S_RECV,S_SENDTO,S_RECVFROM,S_CLOSE,S_TIMEOUT,H_GET,H_POST,H_READ,H_CLOSE, I2C_C=60,SPI_C,UART_C,I_WRITE,I_READ,I_WRITEMEM,I_READMEM,SP_WRITE,SP_READ,SP_TRANSFER,U_WRITE,U_READ,U_ANY,P_IRQ,WEB_C=80,WEB_ROUTE,WEB_RUN,WEB_ONCE,W_START_AP,SERVO_C=85,SERVO_WRITE,SERVO_US,SERVO_READ,SERVO_READ_US,SERVO_DETACH,LIST_C,DICT_C,SUM_C,STR_C,MIN_C,MAX_C,I_SCAN, M_SQRT=120,M_SIN,M_COS,M_TAN,M_FLOOR,M_CEIL,TICKS_DIFF,TICKS_ADD};
   static constexpr int MAX_PACKET=512, BYTE_SLOTS=6, NET_SLOTS=4;
   struct ByteBlock {uint16_t refs=0,len=0,port=0;uint8_t ip[4]={},data[MAX_PACKET]={};};
-  struct Collection {uint16_t refs=0;uint8_t type=0,head=254,len=0;};
+  struct Collection {uint16_t refs=0;uint8_t type=0,head=254,len=0,tail=254;};
   struct Val {
     union {double n;uint16_t s[4];ByteBlock* bytes;Collection* col;};
     uint32_t tag=0;uint8_t t=NONE,aux=0;
@@ -77,20 +77,20 @@ private:
     Val& operator=(const Val& o){if(this!=&o){release();tag=o.tag;t=o.t;aux=o.aux;copy(o);}return *this;}
   };
   enum NetMode:uint8_t {FREE,TCP_NEW,TCP_BOUND,TCP_STREAM,TCP_LISTEN,UDP_NEW,UDP_BOUND,HTTP_STREAM};
-  struct NetState {uint32_t generation=0,timeout=5000,remaining=0,chunk=0;uint16_t port=0,status=0;uint8_t mode=FREE;bool sized=false,chunked=false,done=false,chunkCRLF=false;};
+  struct NetState {uint32_t generation=0,timeout=5000,remaining=0,chunk=0;uint16_t port=0,status=0;uint8_t mode=FREE;bool sized=false,chunked=false,done=false,chunkCRLF=false,rxFault=false;uint8_t rxPos=0,rxEnd=0,rx[64];};
   ByteBlock bytePool[BYTE_SLOTS];
   static constexpr int COL_SLOTS=12,CELL_SLOTS=64;
   enum :uint8_t {CELL_END=254,CELL_FREE=255};
   Collection collections[COL_SLOTS]; Val cells[CELL_SLOTS]; uint8_t links[CELL_SLOTS];
-  void collect(); void clearCollections(); Val newCollection(Type); bool addItem(Val,Val,Val);
-  int itemCell(Val,int); int dictCell(Val,Val); bool keyOK(Val); bool equal(Val,Val,int=0);
+  void collect(); void clearCollections(); Val newCollection(Type); bool addItem(const Val&,const Val&,const Val&);
+  int itemCell(const Val&,int); int dictCell(const Val&,const Val&); bool keyOK(const Val&); bool equal(const Val&,const Val&,int=0);
   Val subscript(Val,Val); bool putItem(Val,Val,Val); Val collectionMember(Val,const char*); Val collectionCall(Val,Val*,int);
-  bool contains(Val,Val); void showCollection(Val,int); Val iterationItem(Val,int);
+  bool contains(const Val&,const Val&); void showCollection(Val,int); Val iterationItem(const Val&,int);
   NetState nets[NET_SLOTS];uint32_t nextHandle=0;
   Val makeBytes(const uint8_t*,size_t);Val bytesBuffer();Val address(const char*,int);Val peerAddress(const uint8_t*,uint16_t);
-  Val index(Val,int);int length(Val);bool payload(Val,const uint8_t*&,size_t&);
+  Val index(Val,int);int length(const Val&);bool payload(const Val&,const uint8_t*&,size_t&);
   int allocNet(NetMode);int netSlot(uint32_t);uint32_t handle(int);void closeNet(int);void closeAll();
-  int readNet(int,uint8_t*,size_t);bool sendAll(int,const uint8_t*,size_t);bool httpLine(int,char*,size_t,size_t&);
+  int readNetRaw(int,uint8_t*,size_t);int readNet(int,uint8_t*,size_t);int httpByte(int);bool sendAll(int,const uint8_t*,size_t);bool httpLine(int,char*,size_t,size_t&);
   Val httpRequest(bool,Val*,int);Val httpRead(int,size_t);Val netCall(int,Val,Val*,int);static int module(const char*);
   Val peripheralCall(int,Val,Val*,int);
   static constexpr int SERVO_SLOTS=4;
@@ -111,6 +111,7 @@ private:
   Line lines[MAXLINES]; char* sourceBase=nullptr; int lineCount;
   Func funcs[6]; uint8_t funcCount; uint32_t runGeneration=0;
   char strings[1792]; uint16_t used;
+  uint16_t stringCache[16]; void clearStringCache();
   const char* err; int errLine, currentLine, exprDepth, blockDepth;
   bool stationActive,apActive=false;
   struct Route {uint16_t path;uint8_t function;bool post;};
@@ -124,11 +125,11 @@ private:
   void compactStrings(Val* root=nullptr);
   void maybeCompactStrings(Val* root=nullptr){if(blockDepth==1&&!frameCount&&used>sizeof(strings)*3/4)compactStrings(root);}
   Val scalarString(Val);
-  bool truth(Val);
-  bool numeric(Val);
-  bool whole(Val);
+  bool truth(const Val&);
+  bool numeric(const Val&);
+  bool whole(const Val&);
   Val str(const char*);
-  const char* cstr(Val);
+  const char* cstr(const Val&);
   void show(Val,bool repr=false,int depth=0);
   bool get(const char*,Val&);
   bool set(const char*,Val);
@@ -149,6 +150,6 @@ private:
     Parser(UnoVM& m,const char* p):m(m),p(p){}
     Val expr(bool=true); Val logicOr(bool); Val logicAnd(bool); Val logicNot(bool);
     Val comparison(bool); Val sum(bool); Val product(bool); Val unary(bool); Val power(bool); Val atom(bool);
-    Val calc(Val,Val,const char*); Val compare(Val,Val,const char*);
+    Val calc(const Val&,const Val&,const char*); Val compare(const Val&,const Val&,const char*);
   };
 };
