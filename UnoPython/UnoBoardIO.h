@@ -28,9 +28,10 @@ static volatile bool irqPending[2]={false,false};
 static void irq2(){irqPending[0]=true;}
 static void irq3(){irqPending[1]=true;}
 class BoardIO : public UnoIO {
-  Servo servoChannels[4];
 #if UNO_WIFI && UNOPYTHON_DIRECT_WIFI
-  UnoArduinoRadio radioPort;
+protected:
+  UnoArduinoRadio radioPort; // the embedding firmware may run sockets of its own on it
+private:
   UnoDirectWifi radio{radioPort};
 #elif UNO_WIFI
   WiFiClient clients[4];
@@ -51,6 +52,7 @@ class BoardIO : public UnoIO {
   bool bleOn=false;
   void pollRadio(){if(bleOn&&(uint32_t)(millis()-bleLastPoll)>=5){BLE.poll();bleLastPoll=millis();}}
 #endif
+  Servo servoChannels[4];
   bool wireReady=false,spiReady=false,uartReady=false;
   uint32_t spiRate=1000000;uint8_t spiMode=SPI_MODE0;
  #if UNO_WIFI && !UNOPYTHON_DIRECT_WIFI

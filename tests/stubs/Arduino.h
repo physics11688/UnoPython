@@ -12,6 +12,12 @@
 // Called with the milliseconds to wait and whenever input is polled, so that a
 // program can connect the fake board to something live.
 inline void (*&fakeBoardHook())(unsigned long){static void (*hook)(unsigned long)=nullptr;return hook;}
+// The part of Arduino's Print that prints numbers.
+struct Print {
+  virtual size_t write(uint8_t)=0;
+  void print(long v){for(char c:std::to_string(v))write((uint8_t)c);}
+  void print(double v,int digits){std::ostringstream o;o<<std::fixed<<std::setprecision(digits)<<v;for(char c:o.str())write((uint8_t)c);}
+};
 struct FakeSerial {
   std::string rx, tx;
   void end(){}

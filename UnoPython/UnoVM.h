@@ -40,6 +40,8 @@ struct UnoIO {
   virtual bool wifiAPRunning(){return false;}
   virtual bool wifiAPHasClient(){return false;}
   bool wifiReady(){return wifiConnected()||wifiAPRunning();}
+  // Whether Wi-Fi has to be left before BLE can start.
+  virtual bool wifiBlocksBLE(){return wifiReady();}
   virtual void wifiConfig(uint8_t out[4][4])=0;
   // -2: would block, -1: error, 0: TCP EOF.
   virtual bool tlsConnect(int,const char*,uint16_t){return false;}

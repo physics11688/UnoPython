@@ -44,6 +44,7 @@ class UnoDirectWifi {
   void invalidate();
 public:
   explicit UnoDirectWifi(UnoRadioPort& port):io(port){}
+  bool wifiBegin(const char*,const char*); // does not wait for the network
   bool wifiConnect(const char*,const char*);
   bool wifiStartAP(const char*,const char*);
   void wifiDisconnect();

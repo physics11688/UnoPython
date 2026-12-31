@@ -42,10 +42,13 @@ bool UnoDirectWifi::ip(RadioCmd cmd,const char* args,uint8_t out[4]){
 }
 int UnoDirectWifi::status(){int s=-1;return integer(RadioCmd::Status,"",s)?s:-1;}
 void UnoDirectWifi::invalidate(){for(auto& s:slots)s=Socket();}
-bool UnoDirectWifi::wifiConnect(const char* ssid,const char* pass){
+bool UnoDirectWifi::wifiBegin(const char* ssid,const char* pass){
   if(!field(ssid,32)||!field(pass,63,true))return false;
   char a[98];if(!format(a,sizeof a,*pass?"%s,%s":"%s",ssid,pass))return false;
-  if(!ack(RadioCmd::SetMode,"1")||!ack(RadioCmd::Station,a))return false;
+  return ack(RadioCmd::SetMode,"1")&&ack(RadioCmd::Station,a);
+}
+bool UnoDirectWifi::wifiConnect(const char* ssid,const char* pass){
+  if(!wifiBegin(ssid,pass))return false;
   uint32_t start=io.ticks();
   do{if(status()==3)return true;io.pause();}while((uint32_t)(io.ticks()-start)<10000);
   return false;

@@ -12,7 +12,7 @@ UnoVM::Val UnoVM::bleCall(int id,Val* a,int n){
   if(truth(a[0])){
    if(bleActive)return val();
    if(!io.bleSupported())return bad("BLE unavailable in this firmware profile");
-   if(webRunning||io.wifiReady())return bad("disconnect Wi-Fi before enabling BLE");
+   if(webRunning||io.wifiBlocksBLE())return bad("disconnect Wi-Fi before enabling BLE");
    closeAll();
    if(!io.bleBegin())return bad("BLE initialization failed");
    bleActive=true;
