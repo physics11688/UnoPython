@@ -1,10 +1,33 @@
-# UnoPython 0.9 — Arduino UNO R4 WiFi
+# UnoPython 0.10 — Arduino UNO R4 WiFi
 
 Python 3 の一部を RA4M1 上で直接解釈する、小型の独立インタプリタの試作版です。MicroPythonそのものではありません。ESP32-S3 の純正ファームウェアは維持し、Arduino Core と WiFiS3 を使用します。Arduino公式の Servo ライブラリ（Renesas対応版）が必要です。Python側は追加ライブラリ不要です。
 
-**検証状況:** PC上で747件（500回のREPL反復を含む）のASan/UBSanテストに成功（ローカルではLeakSanitizerのみ無効）。v0.8のUNO R4 WiFiビルドはFlash 157608 B、静的RAM 23032 B。v0.9のWi-Fiビルド（f7d4129）はFlash 168784 B、静的RAM 23080 B、BLE専用ビルドはFlash 182788 B、静的RAM 21996 B。以降のWi-Fi・BLE・併用各プロファイルはGitHub Actionsで実コンパイルを検証します。実機への書き込み、DACの電圧、BLE電波通信、実機速度・スタック余裕は未検証です。
+**検証状況:** v0.10はPC上で通常・軽量数学版とも765件（500回のREPL反復を含む）のASan/UBSanテストに成功。Arduino UNO R4 WiFiの実ビルド結果はGitHub Actionsを参照。電波通信・実機での長時間運転・スタック使用量は未検証です。
 
 ## 1. ファームウェアの書き込み
+
+### 推奨：軽量ファームウェア（v0.10）
+
+Arduino CLIとPython 3をインストールし、リポジトリ直下で実行します。初回は専用のArduino Core 1.6.0・Servo 1.3.0・ArduinoBLE 2.1.1を `build/arduino-toolchain` にインストールします。普段使うArduino IDEのコアは変更しません。
+
+```sh
+python3 tools/build.py
+```
+
+既定はWi-Fi＋BLE版です。書き込みまで行う例（ポートは実機に合わせる）:
+
+```sh
+python3 tools/build.py --port COM5
+```
+
+- `--profile wifi` / `--profile ble` / `--profile combined`（既定）
+- `--full-math`: 標準の倍精度数学関数・10進変換を使用。
+- `--native-backtrace`: ArduinoのネイティブHardFault診断を保持。
+- `--no-lto`: 通常のリンク方式（サイズ増加）。ビルド環境による問題の切り分け用。
+
+CIの成功したcompactジョブからビルド済みファームウェアも取得できます。Wi-FiとBLEは両方収録して切替可能ですが、同時通信および実機での切替は未検証です。
+
+### 通常版（Arduino IDE）
 
 1. このリポジトリをクローン、またはZIPをダウンロードして展開する。
 2. Arduino IDE 2 のボードマネージャから **Arduino UNO R4 Boards** をインストールする。
@@ -128,7 +151,7 @@ GPIO番号14～19はA0～A5。外部回路はUNO R4の電圧・電流定格内�
 - 一般のtuple、完全なclass/例外仕様、標準ライブラリ、キーワード引数、複数行の式、Unicode文字単位の処理は未対応。
 - PWM周波数設定、汎用TLSソケット、Wi-Fi経由転送、Thonny raw REPL互換は未実装。
 - `wlan.connect()` はMicroPythonとは異なり同期処理、`Pin`の数値などもPicoとは異なる。floatの表示は実機側で小数点以下6桁。整数最小値の直接リテラル `-2147483648` は字句制限により未対応。
-- 言語処理系本体はPC上でsizeof 8248バイト（64bitホスト、v0.8比+32バイト）。v0.7で廃止した2048バイトの作業用バッファを含む比較ではv0.6より小さい。実機のフラッシュ・SRAM・スタック余裕を保証する値ではありません。
+- 言語処理系本体はPC上でsizeof 6416バイト（64bitホスト、v0.9 Wi-Fi版から1832バイト削減）。v0.7で廃止した2048バイトの作業用バッファを含む比較ではv0.6より小さい。実機のフラッシュ・SRAM・スタック余裕を保証する値ではありません。
 
 ## 5. v0.2 ネットワーク機能
 
@@ -176,7 +199,7 @@ r.close()
 
 `requests.post(url, data)` も利用できます。`urequests` は別名。HTTP/1.0リクエストを送り、HTTP/1.0・1.1応答を処理します。Content-Length、接続切断、chunkedの各フレーミングに対応。ヘッダ上限8192バイト・1行511バイト、チャンクサイズ行/トレーラ127バイト。POSTのContent-Typeはtext/plain固定。応答を全量保持する `.text`・`.content`・`.json()` は未実装です。リダイレクト自動追跡、圧縮、任意ヘッダ、認証、持続接続、IPv6は未対応。HTTPは暗号化されないため、資格情報や秘密データを送らず、信頼できるLAN内で試してください。
 
-`bytes` は長さ付きバイナリ型（NULを含む）。`b'...'`、`\xNN`、添字、len、比較、真偽判定、`str.encode()`、`bytes.decode()`（NULなし、UTF-8妥当性検証なし）をサポート。512バイト×6個（BLE専用4個、併用版は512バイト×2個＋32バイト×4個）の参照カウント付き固定バッファを用い、参照のないバッファは再利用します。文字列は識別子と共用する1792バイトプールで、回収可能な区間には制約があるため、長時間のストリーミングでは `.decode()` の多用を避け、bytesのまま扱ってください。一般のタプル・アンパック・bytes連結は未対応。
+`bytes` は長さ付きバイナリ型（NULを含む）。`b'...'`、`\xNN`、添字、len、比較、真偽判定、`str.encode()`、`bytes.decode()`（NULなし、UTF-8妥当性検証なし）をサポート。全プロファイル共通で1152バイトの共有アリーナ、最大6個の参照カウント付きbytesを用います。各bytesは最大512バイト。それぞれの実データ長に応じて領域を割り当て、空き領域が不足したら生存データを詰めて再利用します。文字列は識別子と共用する1792バイトプールで、回収可能な区間には制約があるため、長時間のストリーミングでは `.decode()` の多用を避け、bytesのまま扱ってください。一般のタプル・アンパック・bytes連結は未対応。
 
 ### 動作確認の例
 
@@ -288,12 +311,13 @@ UnoPython/UnoWeb.cpp      内蔵HTTPサーバー
 UnoPython/UnoCollection.cpp リスト・辞書・共有アリーナ・循環参照回収
 UnoPython/UnoString.cpp   文字列回収・スカラー文字列変換
 UnoPython/UnoSyntax.cpp   スライス・内包表記・例外処理
+UnoPython/UnoNumber.cpp   数値変換・べき乗の軽量実装
 UnoPython/UnoClass.cpp    クラスと単一継承
 UnoPython/UnoBLE.cpp      BLE UART風API
 UnoPython/UnoConfig.h     無線プロファイル
 examples/                 GPIO・Wi-Fi・TCP・UDP・HTTPのサンプル
  tools/upload.py           USBシリアル転送
- tests/test_vm.cpp         模擬GPIO/Wi-Fi/BLEを用いた747テスト
+ tests/test_vm.cpp         模擬GPIO/Wi-Fi/BLEを用いた765テスト
  tests/bench_vm.cpp        PC上の実行速度ベンチマーク
  tests/stubs/              Arduinoスケッチ構文確認用の模擬ヘッダ（実機用ではない）
 ```
@@ -516,7 +540,24 @@ while True:
 - `active()` / `active(True/False)`: 初期化・終了、`advertise(name)`: 1〜12文字のASCII名、`stop_advertising()`、`connected()`、`poll()`。
 - `read()`: 受信した最大20バイト（未受信ならNone）、`write(data)`: 接続先へ1〜20バイト送信。
 - GATT service UUID: 6E400001-B5A3-F393-E0A9-E50E24DCCA9E。RXは同UUIDの0002（write）、TXは0003（notify/read）。スマホのBLE UART対応アプリから接続可。連続パケットは取りこぼし得る。認証・暗号化・ペアリング、セントラル動作、任意GATT定義は未対応。重要な機器の制御用途には使わない。
-- bytesバッファはWi-Fi専用512バイト×6個、BLE専用512バイト×4個、併用版512バイト×2個＋32バイト×4個。併用版では最大512バイトを維持するが、33バイト以上のbytesを同時に2個まで保持できる。短いデータは小バッファ優先。
+- v0.10では全プロファイルで1152バイトの共有bytesアリーナに変更（最大6個、1個512バイトまで）。v0.9の併用版より柔軟な領域利用が可能。
 - BLEとWi-Fiの同時利用は不可。無線を切り替えるには先に既存の接続を停止する。物理通信・再接続・電波相互運用は実機で確認が必要。
 
 構文の先頭文字を使ってキーワードの不要な照合を省略し、通常のループなどの速度低下を抑えた。併用プロファイルは大小バッファを使い分けてホストVMを6408 Bに削減し、大小バッファの境界テストを含む753件に成功。
+
+## v0.10 大幅な軽量化
+
+測定環境: Renesas Core 1.6.0・Servo 1.3.0・ArduinoBLE 2.1.1、UNO R4 WiFi向けコンパイル・リンク。下記は最適化実験ブランチの実測値（コンパイル時パス等により最終値は僅かに異なる場合あり）。
+
+| Wi-Fi＋BLE版 | Flash | 静的RAM |
+|---|---:|---:|
+| v0.9 | 196588 B | 23172 B |
+| v0.10 LTO＋コアバッファ縮小、通常数学・診断付き | 178588 B | 19488 B |
+| v0.10 軽量数学・診断付き | 168324 B | 19488 B |
+| v0.10 サイズ優先（推奨） | 161928 B | 19240 B |
+
+- 通常のArduino IDEでも新しい1152バイト共有bytesアリーナを利用する。最大512バイトの通信I/O、6個のbytesハンドル、4ソケット（Wi-Fi版）を維持。大きなbytesを多数保持する場合は従来のWi-Fi専用版より早く容量上限に達する。
+- 軽量ビルドは隔離された固定バージョンのコアだけを修正する。UARTの未使用TXリングを512→2、I2Cのマスター向けバッファを255→32、TCP/UDPのリングを512バイトの有効容量に縮小（UART RX/モデム通信、I2C 32B、TCP/UDP 512BのAPI上限は維持）。大きなTCPストリームの実機スループットやBLE再接続は要検証。
+- LTOでライブラリとVMをまとめて最適化。サイズ優先版ではArduinoのネイティブ障害バックトレースとデバッグ情報を省くが、UnoPythonのエラー行番号・メッセージ・try/exceptは保持。
+- 軽量数学は10進変換を約16有効桁で処理し、三角関数と非整数べき乗を単精度で評価する。32bit整数の演算は従来どおり正確、通常の浮動小数点加減乗除は倍精度、整数指数のべき乗も倍精度で計算。数学関数の精度と範囲を完全に維持したい場合は `--full-math` を指定。
+- 765件のPCテストに成功。実機への書き込み・ネットワーク通信・長時間運転は未検証。静的RAMの数値には通常のスタックとヒープの消費は含まれない。CIでFlash 170000 B、静的RAM 20000 B以下のサイズ優先版ビルドを継続検証する。

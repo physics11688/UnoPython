@@ -75,16 +75,13 @@ private:
   enum Mod {MACHINE=1,TIME,NETWORK,SOCKET,REQUESTS,WEBSERVER,MATH,BLUETOOTH};
   enum Native {PRINT=1, PIN_C, ADC_C, PWM_C, SLEEP, SLEEP_MS,TICKS_MS,WLAN_C,INT_C,FLOAT_C,BOOL_C,ABS_C,LEN_C,
     P_VALUE,P_ON,P_OFF,P_TOGGLE,P_READ,P_DUTY,W_ACTIVE,W_CONNECT,W_DISCONNECT,W_CONNECTED,W_CONFIG, S_C,S_CONNECT,S_BIND,S_LISTEN,S_ACCEPT,S_SEND,S_SENDALL,S_RECV,S_SENDTO,S_RECVFROM,S_CLOSE,S_TIMEOUT,H_GET,H_POST,H_READ,H_CLOSE, I2C_C=60,SPI_C,UART_C,I_WRITE,I_READ,I_WRITEMEM,I_READMEM,SP_WRITE,SP_READ,SP_TRANSFER,U_WRITE,U_READ,U_ANY,P_IRQ,WEB_C=80,WEB_ROUTE,WEB_RUN,WEB_ONCE,W_START_AP,SERVO_C=85,SERVO_WRITE,SERVO_US,SERVO_READ,SERVO_READ_US,SERVO_DETACH,LIST_C,DICT_C,SUM_C,STR_C,MIN_C,MAX_C,I_SCAN, M_SQRT=120,M_SIN,M_COS,M_TAN,M_FLOOR,M_CEIL,TICKS_DIFF,TICKS_ADD,DAC_C,DAC_WRITE,DAC_U16,BLE_C,BLE_ACTIVE,BLE_ADV,BLE_STOP_ADV,BLE_CONNECTED,BLE_READ,BLE_WRITE,BLE_POLL};
-  static constexpr int MAX_PACKET=512, BYTE_SLOTS=UNO_BLE&&!UNO_WIFI?4:6, NET_SLOTS=UNO_WIFI?4:1;
-#if UNOPYTHON_RADIO == 2
-  // Preserve six handles while reducing storage for ordinary short messages.
-  static constexpr int SMALL_BYTES=32, SMALL_SLOTS=4;
+  static constexpr int MAX_PACKET=512, BYTE_SLOTS=6, NET_SLOTS=UNO_WIFI?4:1;
+  // One bounded arena, shared by all bytes objects. No heap allocations.
+  static constexpr size_t BYTE_ARENA=1152;
   struct ByteBlock {uint16_t refs=0,len=0,port=0;uint8_t ip[4]={};uint8_t* data=nullptr;};
-  uint8_t smallByteData[SMALL_SLOTS][SMALL_BYTES];
-  uint8_t largeByteData[BYTE_SLOTS-SMALL_SLOTS][MAX_PACKET];
-#else
-  struct ByteBlock {uint16_t refs=0,len=0,port=0;uint8_t ip[4]={},data[MAX_PACKET]={};};
-#endif
+  uint8_t byteArena[BYTE_ARENA];
+  uint16_t byteHigh=0;
+  void compactBytes();
   struct Collection {uint16_t refs=0;uint8_t type=0,head=254,len=0,tail=254,owner=0;};
   static bool collectionRef(uint8_t t){return t==LIST||t==DICT||t==COLMETHOD||t==INSTANCE||t==BOUND_METHOD;}
   struct Val {
@@ -148,6 +145,8 @@ private:
   void webClient(int);
   bool webReply(int,int,const char*,const uint8_t*,size_t);
   static Val val(Type t=NONE,double n=0);
+  static double decimal(const char*);
+  static double powerNumber(double,double);
   bool fail(const char*);
   void compactStrings(Val* root=nullptr);
   void maybeCompactStrings(Val* root=nullptr){if(blockDepth==1&&!frameCount&&used>sizeof(strings)*3/4)compactStrings(root);}

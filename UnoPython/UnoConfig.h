@@ -9,3 +9,9 @@
 #endif
 #define UNO_WIFI (UNOPYTHON_RADIO != 1)
 #define UNO_BLE  (UNOPYTHON_RADIO != 0)
+
+// Compact build uses an approximate decimal reader and hardware-friendly single
+// precision for trig/fractional powers. Integer arithmetic stays exact.
+#ifndef UNOPYTHON_SMALL_MATH
+#define UNOPYTHON_SMALL_MATH 0
+#endif
