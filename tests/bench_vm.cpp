@@ -1,7 +1,7 @@
 // Repeatable host-side interpreter benchmarks; no hardware latency included.
 #include "../UnoPython/UnoVM.h"
 #include <algorithm>
-#include <chrono>
+#include <ctime>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -27,6 +27,7 @@ struct BenchIO : UnoIO {
 int main(){
  struct Case{const char* name;const char* source;double expected;};
  const Case cases[]={
+  {"24 variable loop","a=0\nb=0\nc=0\nd=0\ne=0\nf=0\ng=0\nh=0\nj=0\nk=0\nl=0\nm=0\nn=0\no=0\np=0\nq=0\nr=0\ns=0\nt=0\nu=0\nv=0\nw=0\ntotal=0\nfor i in range(100000):\n    total+=i%10\nprint(total)",450000},
   {"integer loop","total=0\nfor i in range(100000):\n    total+=(i%10)*3+1\nprint(total)",1450000},
   {"list allocation + append","total=0\nfor i in range(3000):\n    a=[]\n    for j in range(48):\n        a.append(j)\n    total+=sum(a)\nprint(total)",3384000},
   {"bytes allocation","total=0\nfor i in range(100000):\n    b=b'abcdef'\n    total+=len(b)\nprint(total)",600000},
@@ -37,11 +38,11 @@ int main(){
   double times[5]={};
   for(double& ms:times){
    BenchIO io;UnoVM vm(io);char source[UnoVM::SOURCE];strcpy(source,c.source);
-   auto a=std::chrono::steady_clock::now();bool ok=vm.execute(source);auto b=std::chrono::steady_clock::now();
+   auto a=std::clock();bool ok=vm.execute(source);auto b=std::clock();
    if(!ok||io.result!=c.expected){fprintf(stderr,"%s: expected %.0f, got %.0f (%s)\n",c.name,c.expected,io.result,vm.error()?vm.error():"ok");return 1;}
-   ms=std::chrono::duration<double,std::milli>(b-a).count();
+   ms=1000.0*(b-a)/CLOCKS_PER_SEC;
   }
-  std::sort(times,times+5);printf("%-26s %8.2f ms (median 5)\n",c.name,times[2]);
+  std::sort(times,times+5);printf("%-26s %8.2f ms (CPU ms, median 5)\n",c.name,times[2]);
  }
  printf("VM size: %zu bytes\n",sizeof(UnoVM));
 }

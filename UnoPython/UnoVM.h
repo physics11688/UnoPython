@@ -67,6 +67,8 @@ public:
   static const int SOURCE=2048, MAXLINES=96, MAXLINE=192;
   explicit UnoVM(UnoIO& io):io(io){reset();}
   void reset();
+  // Stop servo signals without erasing REPL variables or Wi-Fi state.
+  void stopOutputs(){clearServos();}
   bool execute(char* source,bool interactive=false); // temporarily modifies, then restores source
   const char* error() const {return err;}
   int errorLine() const {return errLine;}
@@ -158,6 +160,7 @@ private:
   const char* cstr(const Val&);
   void show(Val,bool repr=false,int depth=0);
   bool get(const char*,Val&);
+  Val* variableSlot(const char*);
   bool set(const char*,Val);
   bool prepare(char*);
   void restoreSource();

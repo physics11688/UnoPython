@@ -25,6 +25,15 @@ jobs:
           ./radio-tests
           g++ -std=c++11 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie UnoPython/UnoMiniBle.cpp UnoPython/UnoMiniGatt.cpp tests/test_mini_ble.cpp -o ble-tests
           ./ble-tests
+      - name: Test serial uploader and REPL recovery
+        run: |
+          python3 tests/test_upload.py
+          g++ -std=c++11 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie -Itests/stubs UnoPython/*.cpp tests/test_repl.cpp -o repl-tests
+          ./repl-tests
+      - name: Execute Japanese documentation examples
+        run: |
+          g++ -std=c++11 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie -DUNOPYTHON_RADIO=2 -DUNOPYTHON_SMALL_MATH=1 UnoPython/*.cpp tests/doc_runner.cpp -o doc-runner
+          python3 tools/check_docs.py ./doc-runner
       - name: Compile the sketch with mock hardware headers
         run: g++ -x c++ -std=c++11 -Itests/stubs -c UnoPython/UnoPython.ino -o mock_sketch.o
       - name: Run host performance benchmark (informational)

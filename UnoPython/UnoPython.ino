@@ -193,11 +193,26 @@ static void write32(int a,uint32_t v){for(int i=0;i<4;i++)EEPROM.update(a+i,(uin
 static const uint32_t MAGIC=0x31595055UL;
 static bool loadProgram(){if(EEPROM.length()<HEADER+UnoVM::SOURCE||read32(0)!=MAGIC)return false;uint32_t n=read32(4);if(!n||n>=UnoVM::SOURCE)return false;uint32_t h=2166136261UL;for(uint32_t i=0;i<n;i++){uint8_t b=EEPROM.read(HEADER+i);if(!b)return false;h^=b;h*=16777619UL;}if(h!=read32(8))return false;for(uint32_t i=0;i<n;i++)program[i]=(char)EEPROM.read(HEADER+i);program[n]=0;programLen=n;return true;}
 static void saveProgram(){if(!programLen){Serial.println("No program. Use :paste first.");return;}if(EEPROM.length()<HEADER+UnoVM::SOURCE){Serial.println("EEPROM too small");return;}write32(0,0);for(size_t i=0;i<programLen;i++)EEPROM.update(HEADER+i,(uint8_t)program[i]);write32(4,programLen);write32(8,checksum(program,programLen));write32(0,MAGIC);Serial.println("Saved main.py (plaintext in EEPROM)");}
-static void runSource(char* source,bool interactive){hw.stopped=false;bool ok=vm.execute(source,interactive);if(!ok){Serial.print("Error at line ");Serial.print(vm.errorLine());Serial.print(": ");Serial.println(vm.error());}hw.stopped=false;if(!interactive)Serial.println(ok?"[OK]":"[ERROR]");}
+static bool runSource(char* source,bool interactive){hw.stopped=false;bool ok=vm.execute(source,interactive);if(!ok){Serial.print("Error at line ");Serial.print(vm.errorLine());Serial.print(": ");Serial.println(vm.error());}if(hw.stopped)vm.stopOutputs();hw.stopped=false;if(!interactive)Serial.println(ok?"[OK]":"[ERROR]");return ok;}
 static void prompt(){Serial.print(paste?"... ":">>> ");}
-static void help(){Serial.println("UnoPython 0.11 | :paste :end :store :run :save :load :erase :reset :list :help");Serial.println("Paste: :end or Ctrl+D runs, :store keeps without running; Ctrl+C stops.");Serial.println("Saved main.py runs at boot unless serial input is received during the 2 s startup window.");}
-static void finishPaste(bool run=true){paste=false;if(pasteError){programLen=0;program[0]=0;Serial.println("[ERROR] Paste rejected; upload again.");}else{program[programLen]=0;if(run)runSource(program,false);else Serial.println("[STORED]");}pasteError=false;prompt();}
-static void lineReceived(){input[inputLen]=0;if(overflow){Serial.println("Line too long");if(paste)pasteError=true;}else if(paste){if(!strcmp(input,":end")||!strcmp(input,":store")){finishPaste(!strcmp(input,":end"));inputLen=0;overflow=false;return;}size_t n=inputLen;if(!pasteError&&programLen+n+1<sizeof(program)){memcpy(program+programLen,input,n);programLen+=n;program[programLen++]='\n';program[programLen]=0;}else{pasteError=true;Serial.println("Program too large; use :end or Ctrl+C");}}else if(input[0]==':'){
+static void help(){Serial.println("UnoPython 0.12 | :paste :end :store :run :save :load :erase :reset :list :help");Serial.println("Paste: :end or Ctrl+D runs, :store keeps without running; Ctrl+C stops.");Serial.println("Saved main.py runs at boot unless serial input is received during the 2 s startup window.");}
+// Optional eight-hex-digit transaction ID gives the PC uploader an unambiguous
+// completion marker, even when the student's program prints REPL-like text.
+static bool pasteCommand(const char* name,const char*& token){
+  size_t n=strlen(name);if(strncmp(input,name,n))return false;
+  if(!input[n]){token=nullptr;return true;}
+  if(input[n]!=' '||strlen(input+n+1)!=8)return false;
+  for(const char* p=input+n+1;*p;p++){char c=*p;if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return false;}
+  token=input+n+1;return true;
+}
+static void finishPaste(bool run=true,const char* token=nullptr){
+  paste=false;const char* status="ERROR";
+  if(pasteError){programLen=0;program[0]=0;Serial.println("[ERROR] Paste rejected; upload again.");}
+  else{program[programLen]=0;if(run){if(runSource(program,false))status="OK";}else{Serial.println("[STORED]");status="STORED";}}
+  if(token){Serial.print("[RESULT ");Serial.print(token);Serial.print(" ");Serial.print(status);Serial.println("]");}
+  pasteError=false;prompt();
+}
+static void lineReceived(){input[inputLen]=0;if(overflow){Serial.println("Line too long");if(paste)pasteError=true;}else if(paste){const char* token=nullptr;bool run=pasteCommand(":end",token);if(run||pasteCommand(":store",token)){finishPaste(run,token);inputLen=0;overflow=false;return;}size_t n=inputLen;if(!pasteError&&programLen+n+1<sizeof(program)){memcpy(program+programLen,input,n);programLen+=n;program[programLen++]='\n';program[programLen]=0;}else{pasteError=true;Serial.println("Program too large; use :end or Ctrl+C");}}else if(input[0]==':'){
   if(!strcmp(input,":paste")){paste=true;programLen=0;program[0]=0;pasteError=false;Serial.println("Paste Python source, then :end, :store or Ctrl+D");}
   else if(!strcmp(input,":run")){if(programLen)runSource(program,false);else Serial.println("No program");}
   else if(!strcmp(input,":save"))saveProgram();
@@ -207,5 +222,5 @@ static void lineReceived(){input[inputLen]=0;if(overflow){Serial.println("Line t
   else if(!strcmp(input,":reset")){vm.reset();Serial.println("VM variables, sockets, servos and BLE cleared; other pins and Wi-Fi unchanged");}
   else if(!strcmp(input,":help"))help();else Serial.println("Unknown command; :help");
 }else if(inputLen)runSource(input,true);inputLen=0;overflow=false;prompt();}
-void setup(){Serial.begin(115200);analogReadResolution(14);analogWriteResolution(8);uint32_t start=millis();while(!Serial&&(uint32_t)(millis()-start)<500)delay(1);Serial.println("\nUnoPython 0.11 - UNO R4 WiFi");help();bool skip=false;start=millis();while((uint32_t)(millis()-start)<2000){if(Serial.available()){while(Serial.available())Serial.read();skip=true;break;}delay(5);}if(loadProgram()){if(skip)Serial.println("Autorun skipped; :run or :erase");else runSource(program,false);}prompt();}
-void loop(){hw.radioTick();while(Serial.available()){int c=Serial.read();if(c==3){inputLen=0;overflow=false;previousCR=false;if(paste){paste=false;programLen=0;program[0]=0;pasteError=false;}Serial.println("\nKeyboardInterrupt");prompt();continue;}if(c==4&&paste){if(inputLen||overflow){lineReceived();}if(paste)finishPaste();previousCR=false;continue;}if(c=='\r'){lineReceived();previousCR=true;continue;}if(c=='\n'){if(!previousCR)lineReceived();previousCR=false;continue;}previousCR=false;if(c==8||c==127){if(inputLen&&!overflow)inputLen--;continue;}if(c==0||c<32){if(c!='\t')continue;}if(inputLen+1<sizeof(input))input[inputLen++]=(char)c;else overflow=true;}}
+void setup(){Serial.begin(115200);analogReadResolution(14);analogWriteResolution(8);uint32_t start=millis();while(!Serial&&(uint32_t)(millis()-start)<500)delay(1);Serial.println("\nUnoPython 0.12 - UNO R4 WiFi");help();bool skip=false;start=millis();while((uint32_t)(millis()-start)<2000){if(Serial.available()){while(Serial.available())Serial.read();skip=true;break;}delay(5);}if(loadProgram()){if(skip)Serial.println("Autorun skipped; :run or :erase");else runSource(program,false);}prompt();}
+void loop(){hw.radioTick();while(Serial.available()){int c=Serial.read();if(c==3){vm.stopOutputs();inputLen=0;overflow=false;previousCR=false;if(paste){paste=false;programLen=0;program[0]=0;pasteError=false;}Serial.println("\nKeyboardInterrupt");prompt();continue;}if(c==4&&paste){if(inputLen||overflow){lineReceived();}if(paste)finishPaste();previousCR=false;continue;}if(c=='\r'){lineReceived();previousCR=true;continue;}if(c=='\n'){if(!previousCR)lineReceived();previousCR=false;continue;}previousCR=false;if(c==8||c==127){if(inputLen&&!overflow)inputLen--;continue;}if(c==0||c<32){if(c!='\t')continue;}if(inputLen+1<sizeof(input))input[inputLen++]=(char)c;else overflow=true;}}

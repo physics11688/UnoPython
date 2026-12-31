@@ -1,12 +1,26 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
+#include <string>
+#include <sstream>
+#include <iomanip>
 #define INPUT 0
 #define OUTPUT 1
 #define INPUT_PULLUP 2
 #define HIGH 1
 #define LOW 0
-struct FakeSerial { void end(){} size_t write(const uint8_t*,size_t n){return n;} void begin(int){} operator bool()const{return true;} int available(){return 0;} int read(){return -1;} template<typename T> void print(T){} void print(double,int){} template<typename T> void println(T){} };extern FakeSerial Serial;
+struct FakeSerial {
+  std::string rx, tx;
+  void end(){}
+  size_t write(const uint8_t* p,size_t n){tx.append((const char*)p,n);return n;}
+  void begin(int){}
+  operator bool()const{return true;}
+  int available(){return (int)rx.size();}
+  int read(){if(rx.empty())return -1;unsigned char c=rx[0];rx.erase(0,1);return c;}
+  template<typename T> void print(T v){std::ostringstream o;o<<v;tx+=o.str();}
+  void print(double v,int digits){std::ostringstream o;o<<std::fixed<<std::setprecision(digits)<<v;tx+=o.str();}
+  template<typename T> void println(T v){print(v);tx+="\r\n";}
+};extern FakeSerial Serial;
 inline unsigned long millis(){return 0;} inline void delay(unsigned long){} inline void pinMode(int,int){} inline int digitalRead(int){return 0;} inline void digitalWrite(int,int){} inline int analogRead(int){return 0;} inline void analogWrite(int,int){} inline void analogReadResolution(int){} inline void analogWriteResolution(int){}
 
 extern FakeSerial Serial1;
