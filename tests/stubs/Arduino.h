@@ -14,6 +14,7 @@ struct FakeSerial {
   void end(){}
   size_t write(const uint8_t* p,size_t n){tx.append((const char*)p,n);return n;}
   void begin(int){}
+  void flush(){}
   operator bool()const{return true;}
   int available(){return (int)rx.size();}
   int read(){if(rx.empty())return -1;unsigned char c=rx[0];rx.erase(0,1);return c;}
@@ -21,9 +22,11 @@ struct FakeSerial {
   void print(double v,int digits){std::ostringstream o;o<<std::fixed<<std::setprecision(digits)<<v;tx+=o.str();}
   template<typename T> void println(T v){print(v);tx+="\r\n";}
 };extern FakeSerial Serial;
-inline unsigned long millis(){return 0;} inline void delay(unsigned long){} inline void pinMode(int,int){} inline int digitalRead(int){return 0;} inline void digitalWrite(int,int){} inline int analogRead(int){return 0;} inline void analogWrite(int,int){} inline void analogReadResolution(int){} inline void analogWriteResolution(int){}
+inline unsigned long& fakeMillis(){static unsigned long t=0;return t;} inline unsigned long millis(){return fakeMillis();} inline void delay(unsigned long n){fakeMillis()+=n;} inline void pinMode(int,int){} inline int digitalRead(int){return 0;} inline void digitalWrite(int,int){} inline int& fakeAnalog(){static int v=0;return v;} inline int analogRead(int){return fakeAnalog();} inline void analogWrite(int,int){} inline void analogReadResolution(int){} inline void analogWriteResolution(int){}
 
 extern FakeSerial Serial1;
+enum {A0=14,A1,A2,A3,A4,A5};
+inline void NVIC_SystemReset(){}
 #define RISING 1
 #define FALLING 2
 #define CHANGE 3

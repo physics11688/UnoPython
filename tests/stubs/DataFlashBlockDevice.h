@@ -8,6 +8,8 @@ struct DataFlashBlockDevice {
   DataFlashBlockDevice(){memset(bytes,255,sizeof(bytes));}
   static DataFlashBlockDevice& getInstance(){static DataFlashBlockDevice d;return d;}
   uint32_t size()const{return sizeof(bytes);}
+  uint32_t get_erase_size()const{return 1024;}
+  uint32_t get_program_size()const{return 1024;}
   int read(void* p,uint32_t a,uint32_t n){if(a+n>sizeof(bytes)){misuse=true;return 1;}memcpy(p,bytes+a,n);return 0;}
   int erase(uint32_t a,uint32_t n){
     if(a%1024||n!=1024||a>=sizeof(bytes)){misuse=true;return 1;}

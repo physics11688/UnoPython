@@ -7,6 +7,7 @@
 struct UnoIO {
   virtual void text(const char*)=0;
   virtual void number(double,bool)=0;
+  virtual void beginRun(){} // each execute(): forget an earlier interrupt request
   virtual bool interrupted()=0;
   virtual void pause(uint32_t ms)=0;
   virtual bool stackLow(){return false;} // asked before every nested block, call and expression

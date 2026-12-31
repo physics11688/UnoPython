@@ -319,7 +319,8 @@ python tools/upload.py COM5 examples/web_ap.py --store
 ## 8. ソースとテスト
 
 ```
-UnoPython/UnoPython.ino   Arduinoアダプタ、REPL
+UnoPython/UnoPython.ino   起動処理とREPL
+UnoPython/UnoBoardIO.h    ボードの入出力（UnoOS統合版と共用）
 UnoPython/UnoStore.h      プログラムの保存（データFlash 2面）
 UnoPython/UnoVM.h         インタプリタの宣言と固定長メモリ
 UnoPython/UnoVM.cpp       字句・構文解析、式評価、制御構造、組込みAPI

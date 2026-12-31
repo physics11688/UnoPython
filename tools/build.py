@@ -57,6 +57,7 @@ def main():
     parser.add_argument("--profile", choices=PROFILES, default="combined")
     parser.add_argument("--toolchain", type=Path, default=ROOT / "build/arduino-toolchain")
     parser.add_argument("--output", type=Path, default=ROOT / "build/firmware")
+    parser.add_argument("--sketch", type=Path, default=ROOT / "UnoPython", help="sketch directory; for firmware that embeds the interpreter")
     parser.add_argument("--no-lto", action="store_true", help="use normal compiler linking")
     parser.add_argument("--direct-radio", action="store_true", help="experimental direct Wi-Fi and fixed GATT BLE adapters")
     parser.add_argument("--direct-wifi", action="store_true", help="experimental direct Wi-Fi modem adapter")
@@ -64,6 +65,9 @@ def main():
     parser.add_argument("--native-backtrace", action="store_true", help="retain Arduino native HardFault diagnostics")
     parser.add_argument("--port", help="upload the built image to this port")
     args = parser.parse_args()
+    sketch = args.sketch.resolve()
+    if not (sketch / f"{sketch.name}.ino").is_file():
+        parser.error(f"no sketch at {sketch}")
     cli = shutil.which("arduino-cli")
     if not cli:
         parser.error("arduino-cli is needed; install Arduino CLI first")
@@ -123,9 +127,9 @@ def main():
     run("compile", "--fqbn", FQBN, "--build-path", out,
         "--build-property", f"compiler.cpp.extra_flags=-DUNOPYTHON_RADIO={PROFILES[args.profile]} {c}",
         "--build-property", f"compiler.c.extra_flags={c}",
-        "--build-property", f"compiler.c.elf.extra_flags={link}", ROOT / "UnoPython")
+        "--build-property", f"compiler.c.elf.extra_flags={link}", sketch)
     if args.port:
-        run("upload", "--fqbn", FQBN, "--port", args.port, "--input-dir", out, ROOT / "UnoPython")
+        run("upload", "--fqbn", FQBN, "--port", args.port, "--input-dir", out, sketch)
 
 
 if __name__ == "__main__":

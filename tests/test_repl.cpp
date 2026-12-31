@@ -60,6 +60,10 @@ int main(){
   DataFlashBlockDevice::getInstance().operationsLeft=-1;
   has(send(":save\n"),"Saved main.py");has(send(":erase\n"),"Saved program disabled");
   has(send(":load\n"),"No valid saved program");has(send(":run\n"),"27\n[OK]");
+  // Ctrl+C typed during a run stops that run only (also for embedders calling the VM directly).
+  {char loop[]="while True:\n    pass\n",next[]="print(5)\n";
+   Serial.rx="\x03";assert(!vm.execute(loop)&&!strcmp(vm.error(),"KeyboardInterrupt"));++tests;
+   Serial.rx.clear();Serial.tx.clear();assert(vm.execute(next)&&Serial.tx=="5\n");++tests;}
   // Low stack is reported as a Python error, and the REPL recovers.
   heapEnd=(char*)__builtin_frame_address(0)-UnoVM::STACK_RESERVE;
   has(send("print(1)\n"),"not enough memory");
