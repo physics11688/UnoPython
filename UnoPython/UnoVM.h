@@ -145,6 +145,8 @@ private:
   void webClient(int);
   bool webReply(int,int,const char*,const uint8_t*,size_t);
   static Val val(Type t=NONE,double n=0);
+  static double decimal(const char*);
+  static double powerNumber(double,double);
   bool fail(const char*);
   void compactStrings(Val* root=nullptr);
   void maybeCompactStrings(Val* root=nullptr){if(blockDepth==1&&!frameCount&&used>sizeof(strings)*3/4)compactStrings(root);}

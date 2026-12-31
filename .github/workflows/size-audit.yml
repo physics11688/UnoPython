@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [compact, compact-lto]
+        variant: [compact-math, compact-minimal]
     steps:
       - uses: actions/checkout@v4
       - uses: arduino/setup-arduino-cli@v2
@@ -37,11 +37,12 @@ jobs:
         shell: bash
         run: |
           variant="${{ matrix.variant }}"
-          c=""
-          link=""
-          if [[ "$variant" == compact-lto ]]; then
-            c="-flto -ffat-lto-objects"
-            link="-flto -Os -fuse-linker-plugin -Wl,-u,cm_backtrace_fault"
+          c="-g0 -flto -ffat-lto-objects -DUNOPYTHON_SMALL_MATH=1"
+          link="-flto -Os -fuse-linker-plugin"
+          if [[ "$variant" == compact-math ]]; then
+            link="$link -Wl,-u,cm_backtrace_fault"
+          else
+            c="$c -UBACKTRACE_SUPPORT"
           fi
           arduino-cli compile --fqbn arduino:renesas_uno:unor4wifi --build-path "$RUNNER_TEMP/size-audit" --build-property "compiler.cpp.extra_flags=-DUNOPYTHON_RADIO=2 $c" --build-property "compiler.c.extra_flags=$c" --build-property "compiler.c.elf.extra_flags=$link" UnoPython
       - name: Report largest linked symbols

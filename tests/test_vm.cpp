@@ -323,5 +323,11 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  test("c=s.read(128)\nprint(len(c),c[127])","128 255\n");
 
  vm.reset();
+ test("print(int('2147483647'),int('-2147483648'),float('1.25e2'),0.000125,1e-3)","2147483647 -2147483648 125.0 0.000125 0.001\n");
+ test("print(3**19,(-2)**31,2**-3,9**0.5,2.5**2)","1162261467 -2147483648 0.125 3.0 6.25\n");
+ error("2**31","out of range");error("1e999","out of range");
+ test("print(1e-999,0e999,1e300>1e299,1.234567e1>12)","0.0 0.0 True True\n");
+ test("import math\nprint(math.sin(0),math.cos(0),math.sqrt(9),math.floor(-1.1),math.ceil(-1.1))","0.0 1.0 3.0 -2 -1\n");
+ vm.reset();
  std::cout<<count<<" tests passed; UnoVM sizeof on host = "<<sizeof(UnoVM)<<" bytes\n";
 }
