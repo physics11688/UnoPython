@@ -1,7 +1,7 @@
 #pragma once
 // LED matrix, sound, NeoPixel and simple sensors of the UNO R4 WiFi.
 // Timers: the servo and sound take the two free GPT channels, the matrix AGT1.
-// The PWM pins keep theirs.
+// The PWM pins keep theirs. Timer objects are made once, when a program first needs them.
 #include <Arduino.h>
 #if defined(ARDUINO_ARCH_RENESAS)
 #include <FspTimer.h>
@@ -18,22 +18,23 @@ static bool startTimer(FspTimer& timer,uint8_t type,int8_t channel,float hz,GPTi
   return channel>=0&&timer.begin(TIMER_MODE_PERIODIC,type,(uint8_t)channel,hz,50.0f,run)&&timer.setup_overflow_irq()&&timer.open()&&timer.start();
 }
 static bool matrix(const uint16_t picture[8]) {
-  static FspTimer timer;static bool tried=false,ready=false;
+  static FspTimer* timer;static bool ready;
   for(int i=0;i<8;i++)rows[i]=picture[i];
-  if(!tried){tried=true;ready=startTimer(timer,AGT_TIMER,1,10000,lightNext);}
+  if(!timer){timer=new FspTimer;ready=startTimer(*timer,AGT_TIMER,1,10000,lightNext);}
   return ready;
 }
 
 static volatile uint8_t tonePin,toneLevel;
 static void toneEdge(timer_callback_args_t*) {toneLevel=!toneLevel;digitalWrite(tonePin,toneLevel?HIGH:LOW);}
 static bool tone(int pin,int hz) {
-  static FspTimer timer;static bool ready=false;
-  if(ready)timer.stop();
+  static FspTimer* timer;static bool ready;
+  if(ready)timer->stop();
   if(!hz){digitalWrite(pin,LOW);return true;}
   pinMode(pin,OUTPUT);tonePin=(uint8_t)pin;toneLevel=0;
-  if(ready)return timer.set_frequency(hz*2.0f); // also starts it
+  if(ready)return timer->set_frequency(hz*2.0f); // also starts it
+  if(!timer)timer=new FspTimer;
   uint8_t type=0;int8_t channel=FspTimer::get_available_timer(type);
-  return ready=startTimer(timer,type,channel,hz*2.0f,toneEdge);
+  return ready=startTimer(*timer,type,channel,hz*2.0f,toneEdge);
 }
 
 // One bit is a 1.25 us cell at 48 MHz: high for 0.25 to 0.45 us (0) or 0.75 to 0.9 us (1).
