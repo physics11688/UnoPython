@@ -6,24 +6,38 @@
 #include <math.h>
 
 int UnoVM::module(const char* n){return !strcmp(n,"machine")?MACHINE:!strcmp(n,"time")?TIME:!strcmp(n,"network")?NETWORK:!strcmp(n,"socket")||!strcmp(n,"usocket")?SOCKET:!strcmp(n,"requests")||!strcmp(n,"urequests")?REQUESTS:!strcmp(n,"webserver")?WEBSERVER:!strcmp(n,"math")?MATH:!strcmp(n,"bluetooth")||!strcmp(n,"ubluetooth")?BLUETOOTH:0;}
+// ByteBlock addresses are stable; only their data moves, and only before allocating
+// a new buffer. Callers must reacquire raw data pointers after allocating.
+void UnoVM::compactBytes(){
+ ByteBlock* live[BYTE_SLOTS];int n=0;
+ for(auto& b:bytePool)if(b.refs){
+  int i=n++;while(i&&live[i-1]->data>b.data){live[i]=live[i-1];--i;}live[i]=&b;
+ }
+ uint16_t dest=0;
+ for(int i=0;i<n;i++){ByteBlock& b=*live[i];uint8_t* p=byteArena+dest;
+  if(b.len&&b.data!=p)memmove(p,b.data,b.len);
+  b.data=p;dest+=b.len;
+ }
+ byteHigh=dest;
+}
 UnoVM::Val UnoVM::bytesBuffer(size_t need){
  if(need>MAX_PACKET){fail("bytes limit 512");return val();}
  for(int attempt=0;attempt<2;attempt++){
-#if UNOPYTHON_RADIO == 2
-  // Small allocations use short blocks first; fall back to a large block.
-  int first=need<=SMALL_BYTES?0:SMALL_SLOTS;
-  for(int i=first;i<BYTE_SLOTS;i++){auto& b=bytePool[i];if(!b.refs){
-   b.data=i<SMALL_SLOTS?smallByteData[i]:largeByteData[i-SMALL_SLOTS];
-#else
-  for(auto& b:bytePool){if(!b.refs){
-#endif
-   b.refs=1;b.len=0;b.port=0;Val v;v.t=BYTES;v.bytes=&b;return v;
-  }}
-  if(!attempt)collect();
+  if(need<=BYTE_ARENA-byteHigh){
+   for(auto& b:bytePool)if(!b.refs){
+    b.data=byteArena+byteHigh;byteHigh+=(uint16_t)need;
+    b.refs=1;b.len=0;b.port=0;Val v;v.t=BYTES;v.bytes=&b;return v;
+   }
+  }
+  if(!attempt){collect();compactBytes();}
  }
  fail("bytes pool full");return val();
 }
-UnoVM::Val UnoVM::makeBytes(const uint8_t* p,size_t n){if(n>MAX_PACKET){fail("bytes limit 512");return val();}Val v=bytesBuffer(n);if(v.t==BYTES){if(n)memcpy(v.bytes->data,p,n);v.bytes->len=n;}return v;}
+UnoVM::Val UnoVM::makeBytes(const uint8_t* p,size_t n){
+ if(n>MAX_PACKET){fail("bytes limit 512");return val();}
+ // Current callers pass a string or stack buffer, never a raw arena pointer.
+ Val v=bytesBuffer(n);if(v.t==BYTES){if(n)memcpy(v.bytes->data,p,n);v.bytes->len=n;}return v;
+}
 UnoVM::Val UnoVM::address(const char* host,int port){Val v=val(ADDR);v.s[0]=str(host).s[0];v.s[1]=port;return v;}
 UnoVM::Val UnoVM::peerAddress(const uint8_t* ip,uint16_t port){char b[16];snprintf(b,sizeof b,"%u.%u.%u.%u",(unsigned)ip[0],(unsigned)ip[1],(unsigned)ip[2],(unsigned)ip[3]);return address(b,port);}
 int UnoVM::length(const Val& v){switch(v.t){case LIST:case DICT:return v.col->len;case STR:return strlen(cstr(v));case BYTES:return v.bytes->len;case IPTUP:return 4;case ADDR:case ACCEPTED:case DGRAM:return 2;default:return -1;}}

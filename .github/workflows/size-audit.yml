@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [baseline, lto, lto-nano]
+        variant: [compact, compact-lto]
     steps:
       - uses: actions/checkout@v4
       - uses: arduino/setup-arduino-cli@v2
@@ -24,19 +24,24 @@ jobs:
           arduino-cli core install arduino:renesas_uno@1.6.0
           arduino-cli lib install Servo@1.3.0
           arduino-cli lib install ArduinoBLE@2.1.1
+      - name: Shrink pinned core buffers
+        run: |
+          python3 - <<'PYCODE'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "tools")
+          from build import patch_core
+          patch_core(Path.home() / ".arduino15/packages/arduino/hardware/renesas_uno/1.6.0")
+          PYCODE
       - name: Compile
         shell: bash
         run: |
           variant="${{ matrix.variant }}"
           c=""
           link=""
-          if [[ "$variant" != baseline ]]; then
+          if [[ "$variant" == compact-lto ]]; then
             c="-flto -ffat-lto-objects"
-            link="-flto -Os -fuse-linker-plugin"
-          fi
-          if [[ "$variant" == lto-nano ]]; then
-            c="$c --specs=nano.specs"
-            link="$link --specs=nano.specs"
+            link="-flto -Os -fuse-linker-plugin -Wl,-u,cm_backtrace_fault"
           fi
           arduino-cli compile --fqbn arduino:renesas_uno:unor4wifi --build-path "$RUNNER_TEMP/size-audit" --build-property "compiler.cpp.extra_flags=-DUNOPYTHON_RADIO=2 $c" --build-property "compiler.c.extra_flags=$c" --build-property "compiler.c.elf.extra_flags=$link" UnoPython
       - name: Report largest linked symbols

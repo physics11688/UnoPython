@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Build the compact UNO R4 WiFi firmware with a private, pinned Arduino CLI toolchain."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+CORE = "1.6.0"
+LIBS = {"Servo": "1.3.0", "ArduinoBLE": "2.1.1"}
+FQBN = "arduino:renesas_uno:unor4wifi"
+PROFILES = {"wifi": 0, "ble": 1, "combined": 2}
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def replace_checked(path, before, after):
+    """Apply exactly one known change; refuse unknown core versions or layouts."""
+    text = path.read_text(encoding="utf-8")
+    if text.count(after) == 1 and before not in text:
+        return
+    if text.count(before) != 1:
+        raise RuntimeError(f"Unexpected core source: {path}; reinstall the pinned toolchain")
+    path.write_text(text.replace(before, after, 1), encoding="utf-8")
+
+
+def patch_core(core):
+    """Pinned 1.6.0 only: remove unused capacity without shrinking radio RX UART."""
+    if core.name != CORE:
+        raise RuntimeError(f"Expected Renesas core {CORE}, got {core}")
+    serial = core / "cores/arduino"
+    # RX is used by the modem; the private TX buffer is only ever cleared.
+    serial_cpp = (serial / "Serial.cpp").read_text(encoding="utf-8")
+    references = [line.strip() for line in serial_cpp.splitlines() if re.search(r"\btxBuffer\b", line)]
+    if references != ["txBuffer.clear();", "txBuffer.clear();"]:
+        raise RuntimeError("Unexpected UART TX buffer use; refusing to patch")
+    replace_checked(serial / "Serial.h",
+                    "arduino::SafeRingBufferN<SERIAL_BUFFER_SIZE> txBuffer;",
+                    "arduino::SafeRingBufferN<2> txBuffer;")
+    # UnoPython exposes master-mode I2C operations up to 32 bytes.
+    replace_checked(core / "libraries/Wire/Wire.h",
+                    "#define I2C_BUFFER_LENGTH      255",
+                    "#define I2C_BUFFER_LENGTH      32")
+    # FifoBuffer reserves a slot to distinguish full vs empty. 513 retains 512 bytes.
+    # UnoPython limits individual network operations to 512 bytes.
+    replace_checked(core / "libraries/WiFiS3/src/WiFiUdp.h",
+                    "static constexpr uint32_t RX_BUFFER_DIM = 1461;",
+                    "static constexpr uint32_t RX_BUFFER_DIM = 513;")
+    replace_checked(core / "libraries/WiFiS3/src/WiFiClient.h",
+                    "static constexpr uint32_t RX_BUFFER_DIM = 1024;",
+                    "static constexpr uint32_t RX_BUFFER_DIM = 513;")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=PROFILES, default="combined")
+    parser.add_argument("--toolchain", type=Path, default=ROOT / "build/arduino-toolchain")
+    parser.add_argument("--output", type=Path, default=ROOT / "build/firmware")
+    parser.add_argument("--no-lto", action="store_true", help="use normal compiler linking")
+    parser.add_argument("--port", help="upload the built image to this port")
+    args = parser.parse_args()
+    cli = shutil.which("arduino-cli")
+    if not cli:
+        parser.error("arduino-cli is needed; install Arduino CLI first")
+    tc = args.toolchain.resolve()
+    tc.mkdir(parents=True, exist_ok=True)
+    config = tc / "arduino-cli.yaml"
+    # Explicit private directories override the user's Arduino configuration.
+    config.write_text(json.dumps({"directories": {
+        "data": str(tc / "data"), "downloads": str(tc / "downloads"), "user": str(tc / "user")
+    }}), encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ARDUINO_DIRECTORIES_")}
+    def run(*parts):
+        subprocess.run([cli, "--config-file", str(config), *map(str, parts)],
+                       cwd=ROOT, env=env, check=True)
+
+    core = tc / "data/packages/arduino/hardware/renesas_uno" / CORE
+    if not core.is_dir():
+        run("core", "update-index")
+        run("core", "install", f"arduino:renesas_uno@{CORE}")
+    for lib, version in LIBS.items():
+        props = tc / "user/libraries" / lib / "library.properties"
+        if not props.is_file() or f"version={version}" not in props.read_text(encoding="utf-8").splitlines():
+            run("lib", "install", f"{lib}@{version}")
+    patch_core(core)
+
+    out = (args.output / args.profile).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    c = "-flto -ffat-lto-objects" if not args.no_lto else ""
+    link = "-flto -Os -fuse-linker-plugin -Wl,-u,cm_backtrace_fault" if not args.no_lto else ""
+    run("compile", "--fqbn", FQBN, "--build-path", out,
+        "--build-property", f"compiler.cpp.extra_flags=-DUNOPYTHON_RADIO={PROFILES[args.profile]} {c}",
+        "--build-property", f"compiler.c.extra_flags={c}",
+        "--build-property", f"compiler.c.elf.extra_flags={link}", ROOT / "UnoPython")
+    if args.port:
+        run("upload", "--fqbn", FQBN, "--port", args.port, "--input-dir", out, ROOT / "UnoPython")
+
+
+if __name__ == "__main__":
+    main()

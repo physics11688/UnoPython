@@ -304,16 +304,24 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  error("import network\nw=network.WLAN(network.STA_IF)\nw.connect('TEST','password')","disable BLE");
  test("b.stop_advertising()\nb.active(False)\nprint(b.active())","False\n");assert(!io.bleOn&&!io.bleAdv);
  test("b.active(True)","");vm.reset();assert(!io.bleOn);
-#if UNOPYTHON_RADIO == 2
  vm.reset();
  test("from machine import SPI\ns=SPI(0)\na=s.read(33)\nb=s.read(512)\nc=s.read(32)\nprint(len(a),len(b),len(c),len(b[:32]))","33 512 32 32\n");
- error("d=s.read(64)","bytes pool full");
- test("a=None\nd=s.read(64)\nprint(len(d),len(b),len(c))","64 512 32\n");
+ test("d=s.read(512)\nprint(len(d),len(b),len(c))","512 512 32\n");
+ error("e=s.read(64)","bytes pool full");
+ test("b=None\ne=s.read(64)\nprint(len(e),len(d),len(c))","64 512 32\n");
  vm.reset();
  test("a=[b'a',b'b',b'c',b'd',b'e',b'f']\nprint(len(a),a[5])","6 b'f'\n");
  error("a.append(b'g')","bytes pool full");
  test("a.pop()\na.append(b'z')\nprint(a[5])","b'z'\n");
-#endif
+ vm.reset();
+ // Compaction must preserve a raw SPI transmit buffer, slices and alias references.
+ test("from machine import SPI\ns=SPI(0)\na=s.read(500,1)\nb=s.read(400,7)\na=None\nc=s.transfer(b)\nprint(len(c),c[0],b[0],len(b))","400 7 248 400\n");
+ test("x=b[10:30]\ny=[b,x]\nfor i in range(100):\n    z=s.read(128,4)\nprint(y[0][399],y[1][19],len(z),z[0])","248 248 128 251\n");
+ vm.reset();
+ test("from machine import SPI\ns=SPI(0)\na=s.read(512,5)\nb=s.transfer(a)\nprint(len(b),b[511])","512 5\n");
+ error("c=s.read(129)","bytes pool full");
+ test("c=s.read(128)\nprint(len(c),c[127])","128 255\n");
+
  vm.reset();
  std::cout<<count<<" tests passed; UnoVM sizeof on host = "<<sizeof(UnoVM)<<" bytes\n";
 }

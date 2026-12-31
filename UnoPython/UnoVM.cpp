@@ -6,7 +6,7 @@
 #include <ctype.h>
 
 UnoVM::Val UnoVM::val(Type t,double n){Val v={};v.t=t;v.n=n;return v;}
-void UnoVM::reset(){if(bleActive){io.bleEnd();bleActive=false;}clearIRQ();clearServos();closeAll();for(auto& g:globals)g=val();for(auto& f:frames){for(auto& g:f.vars)g=val();f.count=0;}globalCount=frameCount=funcCount=classCount=0;clearCollections();used=1;strings[0]=0;clearStringCache();err=nullptr;errLine=0;stationActive=true;apActive=false;webId=0;routeCount=0;webRunning=false;}
+void UnoVM::reset(){if(bleActive){io.bleEnd();bleActive=false;}clearIRQ();clearServos();closeAll();for(auto& g:globals)g=val();for(auto& f:frames){for(auto& g:f.vars)g=val();f.count=0;}globalCount=frameCount=funcCount=classCount=0;clearCollections();byteHigh=0;used=1;strings[0]=0;clearStringCache();err=nullptr;errLine=0;stationActive=true;apActive=false;webId=0;routeCount=0;webRunning=false;}
 bool UnoVM::fail(const char* s){if(!err){err=s;errLine=currentLine;errKind=classifyError(s);}return false;}
 bool UnoVM::numeric(const Val& v){return v.t==INT||v.t==FLOAT||v.t==BOOL;}
 bool UnoVM::whole(const Val& v){return (v.t==INT||v.t==BOOL)&&v.n>=-2147483648.0&&v.n<=2147483647.0;}
