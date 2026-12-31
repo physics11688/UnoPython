@@ -1,0 +1,54 @@
+name: Size audit
+on:
+  push:
+    branches: [compact-v010]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, lto, lto-nano]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: "1.x"
+      - name: Install toolchain
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:renesas_uno@1.6.0
+          arduino-cli lib install Servo@1.3.0
+          arduino-cli lib install ArduinoBLE@2.1.1
+      - name: Compile
+        shell: bash
+        run: |
+          variant="${{ matrix.variant }}"
+          c=""
+          link=""
+          if [[ "$variant" != baseline ]]; then
+            c="-flto -ffat-lto-objects"
+            link="-flto -Os -fuse-linker-plugin"
+          fi
+          if [[ "$variant" == lto-nano ]]; then
+            c="$c --specs=nano.specs"
+            link="$link --specs=nano.specs"
+          fi
+          arduino-cli compile --fqbn arduino:renesas_uno:unor4wifi --build-path "$RUNNER_TEMP/size-audit" --build-property "compiler.cpp.extra_flags=-DUNOPYTHON_RADIO=2 $c" --build-property "compiler.c.extra_flags=$c" --build-property "compiler.c.elf.extra_flags=$link" UnoPython
+      - name: Report largest linked symbols
+        if: always()
+        shell: bash
+        run: |
+          tool_dir="$(dirname "$(find "$HOME/.arduino15/packages/arduino/tools" -name arm-none-eabi-nm | head -1)")"
+          elf="$RUNNER_TEMP/size-audit/UnoPython.ino.elf"
+          if [[ -f "$elf" ]]; then
+            "$tool_dir/arm-none-eabi-size" -A "$elf"
+            echo 'Largest RAM symbols'
+            "$tool_dir/arm-none-eabi-nm" -S --size-sort --radix=d -C "$elf" | awk '$3 ~ /^[bBdD]$/ {print}' | tail -60
+            echo 'Largest flash symbols'
+            "$tool_dir/arm-none-eabi-nm" -S --size-sort --radix=d -C "$elf" | awk '$3 ~ /^[tTrR]$/ {print}' | tail -70
+          fi

@@ -1,6 +1,7 @@
 name: Verify UnoPython
 on:
   push:
+    branches-ignore: [compact-v010]
   pull_request:
   workflow_dispatch:
 permissions:
