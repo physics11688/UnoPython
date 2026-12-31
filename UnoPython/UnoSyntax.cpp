@@ -87,7 +87,8 @@ UnoVM::ErrKind UnoVM::classifyError(const char* msg){
   "7overflow\0" "7numeric result out of range\0" "7numeric literal out of range\0"
   "1invalid numeric\0" "1math domain\0" "1step cannot be zero\0" "1invalid DAC value\0" "1invalid sleep\0"
   "2expected number\0" "2numeric operands\0" "2not callable\0" "2unhashable\0" "2must be integer\0" "2expects numeric\0"
-  "8socket timeout\0" "8connect failed\0" "8socket read failed\0" "8socket write failed\0" "8I2C scan bus error\0" "8I2C write failed\0";
+  "8socket timeout\0" "8connect failed\0" "8socket read failed\0" "8socket write failed\0" "8I2C scan bus error\0" "8I2C write failed\0"
+  "8sensor did not answer\0" "8time server did not answer\0" "2colour needs\0" "1music note\0";
  static_assert(E_VALUE==1&&E_TYPE==2&&E_INDEX==3&&E_KEY==4&&E_NAME==5&&E_ZERO==6&&E_OVERFLOW==7&&E_IO==8&&E_INTERRUPT==9,"digits in the rules");
  for(const char* p=rules;*p;p+=strlen(p)+1)if(strstr(msg,p+1))return (ErrKind)(*p-'0');
  return E_RUNTIME;

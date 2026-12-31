@@ -25,6 +25,8 @@ jobs:
           ./radio-tests
           g++ -std=c++11 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie UnoPython/UnoMiniBle.cpp UnoPython/UnoMiniGatt.cpp tests/test_mini_ble.cpp -o ble-tests
           ./ble-tests
+          g++ -std=c++11 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie -Itests/stubs tests/test_parts.cpp -o parts-tests
+          ./parts-tests
       - name: Test serial uploader and REPL recovery
         run: |
           python3 tests/test_upload.py

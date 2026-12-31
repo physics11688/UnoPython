@@ -63,6 +63,11 @@ struct UnoIO {
   virtual int netSendTo(int,const char*,uint16_t,const uint8_t*,size_t){return -1;}
   virtual int netRecvFrom(int,uint8_t*,size_t,uint8_t[4],uint16_t&){return -1;}
   virtual void netClose(int){}
+  virtual bool matrix(const uint16_t[8]){return false;} // rows from the top; bit 0 is the left LED
+  virtual bool tone(int,int){return false;} // pin, frequency; 0 Hz: silence
+  virtual bool strip(int,const uint8_t*,size_t){return false;} // NeoPixel bytes: green, red, blue
+  virtual bool dht(int,uint8_t[5]){return false;} // raw bytes, not yet checked
+  virtual int32_t echo(int,int){return -1;} // trigger, echo pin: microseconds, 0 without an echo
   virtual ~UnoIO(){}
 };
 
@@ -74,16 +79,17 @@ public:
   explicit UnoVM(UnoIO& io):io(io){reset();}
   void reset();
   // Stop servo signals without erasing REPL variables or Wi-Fi state.
-  void stopOutputs(){clearServos();}
+  void stopOutputs(){clearServos();stopTone();}
   bool execute(char* source,bool interactive=false); // temporarily modifies, then restores source
   const char* error() const {return err;}
   int errorLine() const {return errLine;}
   static double sine(double x,int turn); // small build only: turn 0 sine, 1 cosine
 private:
-  enum Type:uint8_t {NONE,INT,FLOAT,BOOL,STR,PIN,WLAN,MOD,NATIVE,IPTUP,BYTES,ADDR,SOCK,RESPONSE,ACCEPTED,DGRAM,BUS,WEB,SERVO,LIST,DICT,COLMETHOD,CLASS,INSTANCE,BOUND_METHOD,BLEOBJ};
-  enum Mod {MACHINE=1,TIME,NETWORK,SOCKET,REQUESTS,WEBSERVER,MATH,BLUETOOTH};
+  enum Type:uint8_t {NONE,INT,FLOAT,BOOL,STR,PIN,WLAN,MOD,NATIVE,IPTUP,BYTES,ADDR,SOCK,RESPONSE,ACCEPTED,DGRAM,BUS,WEB,SERVO,LIST,DICT,COLMETHOD,CLASS,INSTANCE,BOUND_METHOD,BLEOBJ,STRIP};
+  enum Mod {MACHINE=1,TIME,NETWORK,SOCKET,REQUESTS,WEBSERVER,MATH,BLUETOOTH,MATRIX,MUSIC,NEOPIXEL,SENSOR};
   enum Native {PRINT=1, PIN_C, ADC_C, PWM_C, SLEEP, SLEEP_MS,TICKS_MS,WLAN_C,INT_C,FLOAT_C,BOOL_C,ABS_C,LEN_C,
-    P_VALUE,P_ON,P_OFF,P_TOGGLE,P_READ,P_DUTY,W_ACTIVE,W_CONNECT,W_DISCONNECT,W_CONNECTED,W_CONFIG, S_C,S_CONNECT,S_BIND,S_LISTEN,S_ACCEPT,S_SEND,S_SENDALL,S_RECV,S_SENDTO,S_RECVFROM,S_CLOSE,S_TIMEOUT,H_GET,H_POST,H_READ,H_CLOSE, I2C_C=60,SPI_C,UART_C,I_WRITE,I_READ,I_WRITEMEM,I_READMEM,SP_WRITE,SP_READ,SP_TRANSFER,U_WRITE,U_READ,U_ANY,P_IRQ,WEB_C=80,WEB_ROUTE,WEB_RUN,WEB_ONCE,W_START_AP,SERVO_C=85,SERVO_WRITE,SERVO_US,SERVO_READ,SERVO_READ_US,SERVO_DETACH,LIST_C,DICT_C,SUM_C,STR_C,MIN_C,MAX_C,I_SCAN, M_SQRT=120,M_SIN,M_COS,M_TAN,M_FLOOR,M_CEIL,TICKS_DIFF,TICKS_ADD,DAC_C,DAC_WRITE,DAC_U16,BLE_C,BLE_ACTIVE,BLE_ADV,BLE_STOP_ADV,BLE_CONNECTED,BLE_READ,BLE_WRITE,BLE_POLL};
+    P_VALUE,P_ON,P_OFF,P_TOGGLE,P_READ,P_DUTY,W_ACTIVE,W_CONNECT,W_DISCONNECT,W_CONNECTED,W_CONFIG, S_C,S_CONNECT,S_BIND,S_LISTEN,S_ACCEPT,S_SEND,S_SENDALL,S_RECV,S_SENDTO,S_RECVFROM,S_CLOSE,S_TIMEOUT,H_GET,H_POST,H_READ,H_CLOSE, I2C_C=60,SPI_C,UART_C,I_WRITE,I_READ,I_WRITEMEM,I_READMEM,SP_WRITE,SP_READ,SP_TRANSFER,U_WRITE,U_READ,U_ANY,P_IRQ,WEB_C=80,WEB_ROUTE,WEB_RUN,WEB_ONCE,W_START_AP,SERVO_C=85,SERVO_WRITE,SERVO_US,SERVO_READ,SERVO_READ_US,SERVO_DETACH,LIST_C,DICT_C,SUM_C,STR_C,MIN_C,MAX_C,I_SCAN, M_SQRT=120,M_SIN,M_COS,M_TAN,M_FLOOR,M_CEIL,TICKS_DIFF,TICKS_ADD,DAC_C,DAC_WRITE,DAC_U16,BLE_C,BLE_ACTIVE,BLE_ADV,BLE_STOP_ADV,BLE_CONNECTED,BLE_READ,BLE_WRITE,BLE_POLL,
+    MX_SHOW=140,MX_PIXEL,MX_FILL,MX_CLEAR,MX_IMAGE,MU_TONE,MU_PLAY,MU_STOP,NP_C,NP_FILL,NP_WRITE,SN_DHT11,SN_DHT22,SN_DISTANCE,T_SYNC,T_LOCAL,T_TIME};
   static constexpr int MAX_PACKET=512, BYTE_SLOTS=6, NET_SLOTS=UNO_WIFI?4:1;
   // One bounded arena, shared by all bytes objects. No heap allocations.
   static constexpr size_t BYTE_ARENA=1152;
@@ -92,7 +98,7 @@ private:
   uint16_t byteHigh=0;
   void compactBytes();
   struct Collection {uint16_t refs=0;uint8_t type=0,head=254,len=0,tail=254,owner=0;};
-  static_assert(BLEOBJ<32,"type sets are 32-bit masks");
+  static_assert(STRIP<32,"type sets are 32-bit masks");
   static bool oneOf(uint8_t t,uint32_t set){return set>>t&1;}
   static bool collectionRef(uint8_t t){return oneOf(t,1UL<<LIST|1UL<<DICT|1UL<<COLMETHOD|1UL<<INSTANCE|1UL<<BOUND_METHOD);}
   struct Val {
@@ -100,7 +106,7 @@ private:
     uint32_t tag=0;uint8_t t=NONE,aux=0;
     Val():n(0){} Val(const Val& o):n(0),tag(o.tag),t(o.t),aux(o.aux){copy(o);}
     // Most values are plain numbers: test once for a pooled object, then copy bits.
-    bool pooled() const{return oneOf(t,1UL<<BYTES|1UL<<DGRAM)||collectionRef(t);}
+    bool pooled() const{return oneOf(t,1UL<<BYTES|1UL<<DGRAM|1UL<<STRIP)||collectionRef(t);}
     void count(int d){if(collectionRef(t)){if(col)col->refs+=d;}else if(bytes)bytes->refs+=d;}
     void copy(const Val& o){raw[0]=o.raw[0];raw[1]=o.raw[1];if(pooled())count(1);}
     void release(){if(pooled())count(-1);}
@@ -131,6 +137,19 @@ private:
   bool servoPinBusy(int) const;
   void clearServos();
   Val servoCall(int,Val,Val*,int);
+  // Built-in LEDs, sound, NeoPixel, sensors and clock (UnoParts.cpp).
+  uint16_t picture[8]={};
+  int8_t tonePin=-1;
+  uint32_t clockBase=0,clockTicks=0;int32_t clockOffset=0; // UTC seconds at clockTicks; 0: not set
+  Val partCall(int,Val,Val*,int);
+  void stopTone(){if(tonePin>=0){io.tone(tonePin,0);tonePin=-1;}}
+  bool rest(uint32_t ms); // wait; false after Ctrl+C
+  int partPin(const Val&);
+  int drawText(const char*,int x);
+  bool showText(const Val&,int speed);
+  bool playNotes(const char*,int pin,int tempo);
+  bool color(const Val*,int n,uint8_t out[3]);
+  bool syncClock();uint32_t clockNow();
   int8_t irqHandlers[2]={-1,-1};bool inIRQ=false;void clearIRQ();void dispatchIRQ();
   struct Line {uint16_t offset,stop; uint8_t indent; uint8_t num;};
   struct Func { uint16_t name,args[4]; uint8_t argc; uint8_t first,end,owner; };
@@ -203,7 +222,7 @@ private:
     UnoVM& m; const char* p;
     Parser(UnoVM& m,const char* p):m(m),p(p){}
     Val expr(bool=true); Val logicOr(bool); Val logicAnd(bool); Val logicNot(bool);
-    Val comparison(bool); Val sum(bool); Val product(bool); Val unary(bool); Val power(bool); Val atom(bool); Val literal(bool);
+    Val comparison(bool); Val sum(bool); Val product(bool); Val unary(bool); Val power(bool); Val atom(bool); Val literal(bool); void tuple(Val&,bool);
     bool hasComprehension(char) const; Val comprehension(bool,bool);
     Val calc(const Val&,const Val&,const char*); Val compare(const Val&,const Val&,const char*);
   };

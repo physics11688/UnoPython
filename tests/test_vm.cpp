@@ -288,5 +288,71 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
   int limit=0;for(;;limit++){char source[UnoVM::SOURCE];strcpy(source,nested);io.out.clear();io.stackChecks=0;io.stackLimit=limit;bool ok=vm.execute(source);io.stackLimit=-1;
    if(ok)break;assert(strstr(vm.error(),"not enough memory"));test(nested,"3 [2, 4]\n");}
   assert(limit>20);}
+ // LED matrix.
+ vm.reset();
+ test("import matrix\nmatrix.pixel(0,0,1)\nmatrix.pixel(11,7,True)\nprint(matrix.pixel(0,0),matrix.pixel(1,0),matrix.pixel(11,7))","1 0 1\n");
+ assert(io.leds[0]==1&&io.leds[7]==0x800);
+ test("matrix.pixel(0,0,0)","");assert(io.leds[0]==0);
+ test("matrix.fill(1)","");assert(io.leds[3]==0xfff);test("matrix.clear()","");assert(io.leds[3]==0);
+ test("matrix.image('800 001 F00 000 000 000 000 fff')","");
+ assert(io.leds[0]==1&&io.leds[1]==0x800&&io.leds[2]==0xf&&io.leds[7]==0xfff);
+ error("matrix.image('800')","24 hexadecimal");error("matrix.image('g00000000000000000000000')","24 hexadecimal");error("matrix.image('0000000000000000000000000')","24 hexadecimal");
+ error("matrix.pixel(12,0,1)","x 0..11");error("matrix.pixel(0,8)","x 0..11");error("matrix.pixel(-1,0,1)","x 0..11");
+ io.film.clear();test("matrix.show('Hi')","");
+ assert(io.film.size()==1&&io.film[0]=="............\n..#..#..#...\n..#..#......\n..####.##...\n..#..#..#...\n..#..#..#...\n..#..#.###..\n............\n");
+ test("matrix.show(42)\nmatrix.show(-7)\nmatrix.show(1.5)\nmatrix.show('')\nmatrix.show(True)","");
+ io.film.clear();{uint32_t t=io.time;test("matrix.show('HELLO',50)","");
+  // Five letters of 4,4,4,4 and 4 columns with 4 gaps, entering and leaving completely.
+  assert(io.film.size()>=30&&io.time-t==io.film.size()*50);assert(io.film.back()==std::string("............\n")+"............\n............\n............\n............\n............\n............\n............\n");
+  assert(io.film[0]=="............\n...........#\n...........#\n...........#\n...........#\n...........#\n...........#\n............\n");}
+ error("matrix.show('\xe3\x81\x82')","ASCII");error("matrix.show('A',5)","invalid matrix");error("matrix.show([1])","invalid matrix");
+ io.ledsOK=false;error("matrix.clear()","unavailable");io.ledsOK=true;
+ io.film.clear();io.calls=0;io.interruptAfter=12;error("matrix.show('HELLO')","KeyboardInterrupt");io.interruptAfter=-1;assert(io.film.size()>2&&io.film.size()<20);
+ // Sound.
+ vm.reset();io.melody.clear();io.time=0;
+ test("import music\nmusic.tone(8,440,500)","");assert(io.melody=="8:440@0 8:0@500 ");
+ io.melody.clear();test("music.tone(8,1000)","");assert(io.melody=="8:1000@500 ");test("music.stop()","");assert(io.melody=="8:1000@500 8:0@500 ");
+ io.melody.clear();io.time=0;test("music.play(8,'C4 A4 A#4 Bb4:2 R:0.5 C',120)","");
+ assert(io.melody=="8:262@0 8:0@450 8:440@500 8:0@950 8:466@1000 8:0@1450 8:466@1500 8:0@2400 8:0@2725 8:262@2750 8:0@3200 8:0@3250 ");
+ for(const char* s:{"H4","C44","c4","C4:0","C4:","C4:99","C#x"})error((std::string("music.play(8,'")+s+"')").c_str(),"music note");
+ error("music.tone(8,10)","invalid music");error("music.tone(20,440)","pin must be");error("music.play(8,'C4',5)","invalid music");
+ io.melody.clear();test("music.tone(8,440)","");vm.stopOutputs();assert(io.melody.find("8:0@")!=std::string::npos);
+ // Ctrl+C at every possible moment leaves no sound behind.
+ {int cut=0;for(int k=1;k<60;k++){io.melody.clear();io.calls=0;io.interruptAfter=k;char source[]="music.play(8,'C4 C4 C4')";bool ok=vm.execute(source);io.interruptAfter=-1;
+   if(ok)break;assert(strstr(vm.error(),"KeyboardInterrupt"));if(!io.melody.empty()){cut++;size_t at=io.melody.rfind(' ',io.melody.size()-2);assert(io.melody.find("8:0@",at==std::string::npos?0:at)!=std::string::npos);}}
+  assert(cut>=5);}
+ test("from machine import Servo\ns=Servo(9)","");error("music.tone(9,440)","in use by Servo");
+ // NeoPixel. The bytes go out as green, red, blue.
+ vm.reset();
+ test("from neopixel import NeoPixel\nn=NeoPixel(6,3)\nn[0]=(1,2,3)\nn[2]=[255,0,9]\nprint(len(n),n[0],n[1],n)\nn.write()","3 [1, 2, 3] [0, 0, 0] <NeoPixel>\n");
+ assert(io.stripPin==6&&io.stripData==std::string("\x02\x01\x03\0\0\0\0\xff\x09",9));
+ test("n.fill(7,8,9)\nn.write()","");assert(io.stripData=="\x08\x07\x09\x08\x07\x09\x08\x07\x09");
+ test("n.fill((1,1,1))\nw=n.write\nw()","");assert(io.stripData==std::string(9,1));
+ error("n[3]=(1,2,3)","out of range");error("n[-1]=(1,2,3)","out of range");error("n[0]=(1,2,256)","colour");error("n[0]=5","colour");error("n[0]=(1,2,'a')","colour");error("n.fill(1,2)","colour");error("n['a']=(1,2,3)","integer");error("print(n[3])","out of range");
+ error("NeoPixel(6,151)","invalid");error("NeoPixel(20,1)","pin must be");
+ test("from machine import Pin\nm=NeoPixel(Pin(7),150)\nm[149]=(9,8,7)\nn=None\nq=NeoPixel(5,150)\nq=None\nr=NeoPixel(5,150)\nprint(m[149],len(r))","[9, 8, 7] 150\n");
+ test("for i in range(300):\n    m[i%150]=(i%256,0,1)\nprint(m[0],m[149])","[150, 0, 1] [43, 0, 1]\n");
+ test("print((1,2,3),(1,2,3,),('a',80),('a',1,None,2.5))","[1, 2, 3] [1, 2, 3] ('a', 80) ['a', 1, None, 2.5]\n");
+ error("a=(1,2)","only (host, port)");
+ // Sensors.
+ vm.reset();
+ {uint8_t d11[5]={55,0,23,4,82};memcpy(io.dhtBytes,d11,5);test("import sensor\nprint(sensor.dht11(2))","[23.4, 55.0]\n");
+  uint8_t d22[5]={0x02,0x8c,0x80,0x65,0x73};memcpy(io.dhtBytes,d22,5);test("print(sensor.dht22(2))","[-10.1, 65.2]\n");}
+ io.dhtBytes[4]++;error("sensor.dht22(2)","did not answer");io.dhtBytes[4]--;io.dhtOK=false;error("sensor.dht11(2)","did not answer");
+ test("try:\n    sensor.dht11(2)\nexcept OSError:\n    print('again')","again\n");
+ io.echoTime=582;test("print(sensor.distance(7,8))","10.0\n");io.echoTime=0;test("print(sensor.distance(7,8))","None\n");error("sensor.distance(7,7)","different pins");
+ // Clock. The first answer belongs to another question and must be ignored.
+ vm.reset();io.connected=true;
+ error("import time\ntime.localtime()","call time.sync()");
+ io.serverTime=1798729199;io.lost=1; // 2026-12-31 14:59:59 UTC
+ test("import time\ntime.sync()\nprint(time.time(),time.localtime())","1798729199 [2026, 12, 31, 23, 59, 59, 3, 365]\n");assert(io.host=="pool.ntp.org");
+ test("time.sleep_ms(500)\nprint(time.localtime())","[2027, 1, 1, 0, 0, 0, 4, 1]\n");
+ test("time.sync(-5)\nprint(time.localtime())","[2026, 12, 31, 9, 59, 59, 3, 365]\n");
+ test("time.sync(5.5)\nprint(time.localtime()[3:5])","[20, 29]\n");
+ io.serverTime=1835395200;test("time.sync(0)\nprint(time.localtime())","[2028, 2, 29, 0, 0, 0, 1, 60]\n");
+ io.time=0xfffff000u;test("time.sync(0)\nt=time.time()\ntime.sleep_ms(10000)\nprint(time.time()-t)","10\n");
+ vm.reset();test("import time\nprint(time.time()>0)","True\n"); // :reset keeps the clock
+ io.lost=9;error("time.sync()","time server did not answer");io.lost=0;io.connected=false;error("time.sync()","connect Wi-Fi");
+ for(int i=0;i<6;i++){io.connected=true;io.lost=9;error("time.sync()","did not answer");}io.lost=0;io.serverTime=0; // no socket is lost
  std::cout<<count<<" tests passed; UnoVM sizeof on host = "<<sizeof(UnoVM)<<" bytes\n";
 }

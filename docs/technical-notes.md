@@ -324,6 +324,8 @@ UnoPython/UnoVM.cpp       字句・構文解析、式評価、制御構造、組
 UnoPython/UnoNet.cpp      ソケット・HTTP(S)・bytes処理
 UnoPython/UnoPeripheral.cpp I2C・SPI・UART・割り込み
 UnoPython/UnoWeb.cpp      内蔵HTTPサーバー
+UnoPython/UnoParts.cpp    LEDマトリクス・音・NeoPixel・センサー・時計（VM側）
+UnoPython/UnoBoardParts.h 同じ部品のボード側の信号（タイマー・パルス計測）
 UnoPython/UnoCollection.cpp リスト・辞書・共有アリーナ・循環参照回収
 UnoPython/UnoString.cpp   文字列回収・スカラー文字列変換
 UnoPython/UnoSyntax.cpp   スライス・内包表記・例外処理
@@ -579,6 +581,17 @@ while True:
 - 765件のPCテストに成功。実機への書き込み・ネットワーク通信・長時間運転は未検証。静的RAMの数値には通常のスタックとヒープの消費は含まれない。CIでFlash 170000 B、静的RAM 20000 B以下のサイズ優先版ビルドを継続検証する。
 
 ## 次版（未リリース）保存・スタック・速度の改善
+
+### 部品（`UnoParts.cpp`・`UnoBoardParts.h`）
+
+- **LEDマトリクス**: AGT1の割り込みが1個ずつ順に点灯する。絵は96ビット（16バイト）だけを持ち、文字は公有のX11 5×7フォントをFlashから読む。
+- **音**: 空いている汎用タイマーを1つ借り、止めると返す。サーボと取り合いになって空きがなければ `sound unavailable`。
+- **NeoPixel**: CPUのサイクルカウンタで波形を作る。送信中は割り込みを止める（最大150個で約4.5ミリ秒）。色は共用のbytesアリーナに置き、専用のRAMは増やさない。
+- **DHT / HC-SR04**: パルス幅を測る。応答がなければ決まった時間で打ち切る。
+- **時計**: UDPのNTPを1往復し、起動後のミリ秒との差を持つ。
+- 停止、エラー、Ctrl+Cでは音を止める。マトリクスの表示は残す。
+
+PCのテストでは波形の長さ、読み取り、Ctrl+Cの全タイミングを模擬ハードウェアで確認している。実際の部品では未確認。
 
 ### 保存（`UnoStore.h`）
 

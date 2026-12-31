@@ -25,11 +25,13 @@ struct FakeSerial {
   void print(double v,int digits){std::ostringstream o;o<<std::fixed<<std::setprecision(digits)<<v;tx+=o.str();}
   template<typename T> void println(T v){print(v);tx+="\r\n";}
 };extern FakeSerial Serial;
-inline unsigned long& fakeMillis(){static unsigned long t=0;return t;} inline unsigned long millis(){return fakeMillis();} inline void delay(unsigned long n){fakeMillis()+=n;if(fakeBoardHook())fakeBoardHook()(n);} inline void pinMode(int,int){} inline int digitalRead(int){return 0;} inline void digitalWrite(int,int){} inline int& fakeAnalog(){static int v=0;return v;} inline int analogRead(int){return fakeAnalog();} inline void analogWrite(int,int){} inline void analogReadResolution(int){} inline void analogWriteResolution(int){}
+inline unsigned long& fakeMillis(){static unsigned long t=0;return t;} inline unsigned long millis(){return fakeMillis();} inline void delay(unsigned long n){fakeMillis()+=n;if(fakeBoardHook())fakeBoardHook()(n);} inline void pinMode(int,int){} inline int (*&fakeRead())(int){static int (*hook)(int)=nullptr;return hook;} inline void (*&fakeWrite())(int,int){static void (*hook)(int,int)=nullptr;return hook;}
+inline int digitalRead(int p){return fakeRead()?fakeRead()(p):0;} inline void digitalWrite(int p,int v){if(fakeWrite())fakeWrite()(p,v);} inline int& fakeAnalog(){static int v=0;return v;} inline int analogRead(int){return fakeAnalog();} inline void analogWrite(int,int){} inline void analogReadResolution(int){} inline void analogWriteResolution(int){}
 
 extern FakeSerial Serial1;
 enum {A0=14,A1,A2,A3,A4,A5};
 inline void NVIC_SystemReset(){}
+inline unsigned long& fakeMicros(){static unsigned long t=0;return t;} inline unsigned long micros(){return fakeMicros()+=3;} inline void delayMicroseconds(unsigned n){fakeMicros()+=n;}
 #define RISING 1
 #define FALLING 2
 #define CHANGE 3

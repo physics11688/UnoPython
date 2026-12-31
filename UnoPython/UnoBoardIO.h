@@ -20,6 +20,7 @@
 #include <Servo.h>
 #include <string.h>
 #include "UnoVM.h"
+#include "UnoBoardParts.h"
 
 extern "C" void* _sbrk(int);
 
@@ -154,6 +155,11 @@ public:
   bool wifiConnected() override {return false;}
   void wifiConfig(uint8_t out[4][4]) override {memset(out,0,16);}
 #endif
+  bool matrix(const uint16_t rows[8]) override {return parts::matrix(rows);}
+  bool tone(int pin,int hz) override {return parts::tone(pin,hz);}
+  bool strip(int pin,const uint8_t* p,size_t n) override {return parts::strip(pin,p,n);}
+  bool dht(int pin,uint8_t out[5]) override {return parts::dht(pin,out);}
+  int32_t echo(int trigger,int pin) override {return parts::echo(trigger,pin);}
   bool busBegin(int bus,uint32_t rate,int polarity,int phase) override {
     if(bus==1){if(!wireReady)Wire.begin();wireReady=true;Wire.setClock(rate);return true;}
     if(bus==2){if(!spiReady)SPI.begin();spiReady=true;spiRate=rate;const uint8_t modes[]={SPI_MODE0,SPI_MODE1,SPI_MODE2,SPI_MODE3};spiMode=modes[2*polarity+phase];return true;}

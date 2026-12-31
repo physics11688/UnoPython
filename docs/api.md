@@ -6,6 +6,10 @@
 
 - [machine：ピン・センサー・モーター・バス](#machine)
 - [time：待つ・時間を測る](#time)
+- [matrix：基板のLEDに文字や絵](#matrix)
+- [music：音・メロディー](#music)
+- [neopixel：カラーLEDテープ](#neopixel)
+- [sensor：温度・湿度・距離](#sensor)
 - [math：数学](#math)
 - [network：Wi-Fi](#network)
 - [socket：TCP/UDP](#socket)
@@ -164,6 +168,96 @@ print(time.ticks_diff(time.ticks_ms(), start))
 ```
 
 実機では処理時間が加わるため、計測値は少し大きくなることがあります。複数の仕事を同時に進めたい場合は短いsleepとticks_diffを使います。
+
+### 時計（インターネットで合わせる）
+
+| API | 内容 |
+|---|---|
+| `time.sync([時差])` | 時刻サーバー（pool.ntp.org、UDP 123番）で時計を合わせる。時差は時間単位で、省略すると日本（9） |
+| `time.localtime()` | `[年, 月, 日, 時, 分, 秒, 曜日, 何日目]` のlist。曜日は月曜が0 |
+| `time.time()` | 1970年1月1日（世界標準時）からの秒数 |
+
+先にWi-Fi（STA）へつなぎます。合わせた時計は `:reset` でも残り、電源を切ると消えます。基板の発振器には誤差があるため、長く動かすときはときどき `time.sync()` を呼びます。
+
+## matrix
+
+基板の12×8個のLEDを使います。配線は要りません。表示はプログラムが終わっても残ります。
+
+| API | 内容 |
+|---|---|
+| `matrix.show(値[, 速さ])` | 文字列か数。12ドットに収まれば止めて表示し、長ければ1回流す。速さは1ドットのミリ秒（10〜2000、既定80） |
+| `matrix.pixel(x, y, 値)` | 1個つける・消す。xは0〜11、yは0〜7、左上が0, 0 |
+| `matrix.pixel(x, y)` | そのLEDの状態（0か1） |
+| `matrix.image(絵)` | 上の行から、1行3桁の16進数を8行。空白は無視 |
+| `matrix.fill(値)` / `matrix.clear()` | 全部つける・消す |
+
+出せる文字は半角の英数字と記号です。絵の文字列は、同梱版エディタの「🎨 絵を描く」で作れます。
+
+<!-- doc-test: {"name":"matrix","output":"1 0\n"} -->
+```python
+import matrix
+matrix.show("HELLO")
+matrix.image("000 330 7f8 7f8 3f0 1e0 0c0 000")
+print(matrix.pixel(2, 1), matrix.pixel(0, 0))
+```
+
+## music
+
+圧電ブザーをピン（0〜19）とGNDの間につなぎます。同時に鳴る音は1つです。
+
+| API | 内容 |
+|---|---|
+| `music.tone(pin, 高さ, ミリ秒)` | 高さは31〜20000 Hz。鳴り終わるまで待つ |
+| `music.tone(pin, 高さ)` | `music.stop()` まで鳴らし続ける |
+| `music.play(pin, 音符[, 速さ])` | 音符を順に鳴らす。速さは1分間の拍数（20〜600、既定120） |
+| `music.stop()` | 音を止める |
+
+音符は `C`〜`B`（ド〜シ）、半音の `#` か `b`、高さ0〜9（省略時4）、`:拍数`（省略時1）の順に書き、空白で区切ります。`R` は休みです。例: `C4 F#5 Bb3:2 R:0.5`。Ctrl+Cでも音は止まります。
+
+<!-- doc-test: {"name":"music","output":"done\n"} -->
+```python
+import music
+music.play(8, "C4 E4 G4:2 R C5", 160)
+print("done")
+```
+
+## neopixel
+
+| API | 内容 |
+|---|---|
+| `NeoPixel(pin, 個数)` | 1〜150個。1個につき共用の1152Bのうち3Bを使う |
+| `n[i] = (赤, 緑, 青)` | 0〜255の整数。listでもよい |
+| `n[i]` / `len(n)` | 色のlist／個数 |
+| `n.fill(赤, 緑, 青)` | 全部を同じ色にする。`n.fill((赤, 緑, 青))` も可 |
+| `n.write()` | LEDへ送る。ここで色が変わる |
+
+WS2812B（800 kHz、GRB順）用です。送る間（1個約0.03ミリ秒）は割り込みを止めるため、同時に受信中のUARTのデータを落とすことがあります。LEDが多いときは外部の5V電源を使い、GNDを共通にします。
+
+<!-- doc-test: {"name":"neopixel","output":"[50, 0, 0] 8\n"} -->
+```python
+from neopixel import NeoPixel
+strip = NeoPixel(6, 8)
+strip[0] = (50, 0, 0)
+strip.write()
+print(strip[0], len(strip))
+```
+
+## sensor
+
+| API | 内容 |
+|---|---|
+| `sensor.dht11(pin)` / `sensor.dht22(pin)` | `[温度, 湿度]` のlist。続けて読むときは2秒以上あける |
+| `sensor.distance(trig, echo)` | HC-SR04で測った距離（cm）。約4 m以内に何もなければNone |
+
+正しい返事がないときはOSErrorになります。
+
+<!-- doc-test: {"name":"distance","output":"None\n"} -->
+```python
+import sensor
+print(sensor.distance(7, 8))
+```
+
+※ 実機では測った距離が表示されます。
 
 ## math
 

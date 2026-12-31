@@ -6,8 +6,8 @@
 #include <math.h>
 
 int UnoVM::module(const char* n){
- static const uint8_t ids[]={MACHINE,TIME,NETWORK,SOCKET,SOCKET,REQUESTS,REQUESTS,WEBSERVER,MATH,BLUETOOTH,BLUETOOTH};
- int at=position(n,"machine time network socket usocket requests urequests webserver math bluetooth ubluetooth");
+ static const uint8_t ids[]={MACHINE,TIME,NETWORK,SOCKET,SOCKET,REQUESTS,REQUESTS,WEBSERVER,MATH,BLUETOOTH,BLUETOOTH,MATRIX,MUSIC,NEOPIXEL,SENSOR};
+ int at=position(n,"machine time network socket usocket requests urequests webserver math bluetooth ubluetooth matrix music neopixel sensor");
  return at?ids[at-1]:0;
 }
 // ByteBlock addresses are stable; only their data moves, and only before allocating
@@ -44,7 +44,7 @@ UnoVM::Val UnoVM::makeBytes(const uint8_t* p,size_t n){
 }
 UnoVM::Val UnoVM::address(const char* host,int port){Val v=val(ADDR);v.s[0]=str(host).s[0];v.s[1]=port;return v;}
 UnoVM::Val UnoVM::peerAddress(const uint8_t* ip,uint16_t port){char b[16];snprintf(b,sizeof b,"%u.%u.%u.%u",(unsigned)ip[0],(unsigned)ip[1],(unsigned)ip[2],(unsigned)ip[3]);return address(b,port);}
-int UnoVM::length(const Val& v){switch(v.t){case LIST:case DICT:return v.col->len;case STR:return strlen(cstr(v));case BYTES:return v.bytes->len;case IPTUP:return 4;case ADDR:case ACCEPTED:case DGRAM:return 2;default:return -1;}}
+int UnoVM::length(const Val& v){switch(v.t){case LIST:case DICT:return v.col->len;case STR:return strlen(cstr(v));case BYTES:return v.bytes->len;case STRIP:return v.bytes->len/3;case IPTUP:return 4;case ADDR:case ACCEPTED:case DGRAM:return 2;default:return -1;}}
 UnoVM::Val UnoVM::index(Val v,int i){int n=length(v);if(i<0)i+=n;if(i<0||i>=n)return failed("index out of range or not indexable");if(v.t==BYTES)return val(INT,v.bytes->data[i]);if(v.t==STR){char b[2]={cstr(v)[i],0};return str(b);}if(v.t==ADDR&&i==1)return val(INT,v.s[1]);if(v.t==ADDR||v.t==IPTUP){Val r=val(STR);r.s[0]=v.s[i];return r;}if(v.t==ACCEPTED){if(!i){Val r=val(SOCK);r.tag=v.tag;return r;}Val r=val(ADDR);r.s[0]=v.s[0];r.s[1]=v.s[1];return r;}if(v.t==DGRAM){if(!i){v.t=BYTES;return v;}return peerAddress(v.bytes->ip,v.bytes->port);}return val();}
 bool UnoVM::payload(const Val& v,const uint8_t*& p,size_t& n){if(v.t==BYTES){p=v.bytes->data;n=v.bytes->len;return true;}if(v.t==STR){p=(const uint8_t*)cstr(v);n=strlen(cstr(v));return true;}return fail("expected bytes or str");}
 int UnoVM::allocNet(NetMode mode){for(int i=0;i<NET_SLOTS;i++)if(nets[i].mode==FREE){nets[i]=NetState();if(++nextHandle==0)++nextHandle;nets[i].generation=nextHandle;nets[i].mode=mode;return i;}fail("socket table full (4 sockets)");return -1;}
