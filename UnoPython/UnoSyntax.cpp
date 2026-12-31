@@ -15,7 +15,7 @@ UnoVM::Val UnoVM::slice(const Val& seq,const Val& first,const Val& last,const Va
  int64_t a=bound(first,true),b=bound(last,false);
  auto keep=[&](int64_t i){return step>0?i<b:i>b;};
  if(seq.t==LIST){Val out=newCollection(LIST);if(err)return val();for(int64_t i=a;keep(i);i+=step){if(!addItem(out,iterationItem(seq,(int)i),val()))return val();}return out;}
- if(seq.t==BYTES){Val out=bytesBuffer();if(err)return val();for(int64_t i=a;keep(i);i+=step)out.bytes->data[out.bytes->len++]=seq.bytes->data[i];return out;}
+ if(seq.t==BYTES){size_t count=0;for(int64_t i=a;keep(i);i+=step)++count;Val out=bytesBuffer(count);if(err)return val();for(int64_t i=a;keep(i);i+=step)out.bytes->data[out.bytes->len++]=seq.bytes->data[i];return out;}
  // A single string never exceeds MAX_PACKET bytes (literal, concatenation, decode).
  char tmp[MAX_PACKET+1];size_t used=0;const char* src=cstr(seq);
  for(int64_t i=a;keep(i);i+=step){if(used==MAX_PACKET){fail("slice too large");return val();}tmp[used++]=src[i];}

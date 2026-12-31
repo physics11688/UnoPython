@@ -304,6 +304,16 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  error("import network\nw=network.WLAN(network.STA_IF)\nw.connect('TEST','password')","disable BLE");
  test("b.stop_advertising()\nb.active(False)\nprint(b.active())","False\n");assert(!io.bleOn&&!io.bleAdv);
  test("b.active(True)","");vm.reset();assert(!io.bleOn);
+#if UNOPYTHON_RADIO == 2
+ vm.reset();
+ test("from machine import SPI\ns=SPI(0)\na=s.read(33)\nb=s.read(512)\nc=s.read(32)\nprint(len(a),len(b),len(c),len(b[:32]))","33 512 32 32\n");
+ error("d=s.read(64)","bytes pool full");
+ test("a=None\nd=s.read(64)\nprint(len(d),len(b),len(c))","64 512 32\n");
+ vm.reset();
+ test("a=[b'a',b'b',b'c',b'd',b'e',b'f']\nprint(len(a),a[5])","6 b'f'\n");
+ error("a.append(b'g')","bytes pool full");
+ test("a.pop()\na.append(b'z')\nprint(a[5])","b'z'\n");
+#endif
  vm.reset();
  std::cout<<count<<" tests passed; UnoVM sizeof on host = "<<sizeof(UnoVM)<<" bytes\n";
 }
