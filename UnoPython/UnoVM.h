@@ -78,8 +78,8 @@ struct UnoIO {
 class UnoVM {
 public:
   static const int SOURCE=2048, MAXLINES=96, MAXLINE=192;
-  // Longer programs run where they are stored, for example in Flash. They borrow
-  // room for their line table, four bytes per line that holds code.
+  // Longer programs run where they are stored, for example in Flash. The caller
+  // lends room for the line table, four bytes per line that holds code.
   static const int LONG_SOURCE=16384, LONG_LINES=500;
   // Room one more block or function may need, with the library code below it.
   static constexpr int STACK_RESERVE=3072;
@@ -220,7 +220,7 @@ private:
   static_assert(FUNC_ID+FUNCS<=M_SQRT,"function numbers");
   Val globals[GLOBALS]; uint16_t globalNames[GLOBALS]; uint8_t globalCount;
   Frame frames[3]; uint8_t frameCount;
-  Line ownLines[MAXLINES]; Line* lines=ownLines; const char* sourceBase=nullptr; int lineCount=0;
+  Line* lines=nullptr; const char* sourceBase=nullptr; int lineCount=0;
   Func funcs[FUNCS]; uint8_t funcCount; uint32_t runGeneration=0;
   struct ClassDef {uint16_t name; uint8_t base;};
   ClassDef classes[3];uint8_t classCount=0;
