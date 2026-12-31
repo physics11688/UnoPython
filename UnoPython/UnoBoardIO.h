@@ -47,7 +47,7 @@ class BoardIO : public UnoIO {
   BLECharacteristic bleRx{"6E400002-B5A3-F393-E0A9-E50E24DCCA9E", BLEWrite|BLEWriteWithoutResponse,20};
   BLECharacteristic bleTx{"6E400003-B5A3-F393-E0A9-E50E24DCCA9E", BLERead|BLENotify,20};
   uint32_t bleLastPoll=0;
-  bool bleOn=false,bleServiceConfigured=false;
+  bool bleOn=false;
   void pollRadio(){if(bleOn&&(uint32_t)(millis()-bleLastPoll)>=5){BLE.poll();bleLastPoll=millis();}}
 #endif
   bool wireReady=false,spiReady=false,uartReady=false;
@@ -115,7 +115,8 @@ public:
   bool bleSupported() const override {return true;}
   bool bleBegin() override {
     if(!BLE.begin())return false;
-    if(!bleServiceConfigured){bleService.addCharacteristic(bleRx);bleService.addCharacteristic(bleTx);bleServiceConfigured=true;}
+    // BLE.end() empties the service, so fill it on every start.
+    bleService.addCharacteristic(bleRx);bleService.addCharacteristic(bleTx);
     BLE.addService(bleService);BLE.setAdvertisedService(bleService);
     bleOn=true;bleLastPoll=millis();return true;
   }

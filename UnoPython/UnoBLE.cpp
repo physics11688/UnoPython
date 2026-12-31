@@ -4,7 +4,7 @@
 // A small BLE UART-style peripheral API. This is not MicroPython's complete
 // BLE/GATT stack; all actual radio operations remain in the board adapter.
 UnoVM::Val UnoVM::bleCall(int id,Val* a,int n){
- auto bad=[&](const char* msg){fail(msg);return val();};
+ auto bad=[&](const char* msg){return failed(msg);};
  if(id==BLE_C&&n==0)return val(BLEOBJ);
  if(id==BLE_ACTIVE){
   if(!n)return val(BOOL,bleActive);

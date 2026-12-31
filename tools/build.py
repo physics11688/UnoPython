@@ -64,12 +64,13 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "build/firmware")
     parser.add_argument("--sketch", type=Path, default=ROOT / "UnoPython", help="sketch directory; for firmware that embeds the interpreter")
     parser.add_argument("--no-lto", action="store_true", help="use normal compiler linking")
-    parser.add_argument("--direct-radio", action="store_true", help="experimental direct Wi-Fi and fixed GATT BLE adapters")
-    parser.add_argument("--direct-wifi", action="store_true", help="experimental direct Wi-Fi modem adapter")
+    parser.add_argument("--official-radio", action="store_true", help="use the larger WiFiS3 and ArduinoBLE libraries for Wi-Fi and BLE")
+    parser.add_argument("--direct-radio", action="store_true", help=argparse.SUPPRESS)  # now the default
     parser.add_argument("--full-math", action="store_true", help="use standard double-precision decimal/math functions")
     parser.add_argument("--native-backtrace", action="store_true", help="retain Arduino native HardFault diagnostics")
     parser.add_argument("--port", help="upload to this port: COM5, /dev/cu.usbmodem..., /dev/ttyACM0, or auto")
     args = parser.parse_args()
+    small_radio = not args.official_radio
     sketch = args.sketch.resolve()
     if not (sketch / f"{sketch.name}.ino").is_file():
         parser.error(f"no sketch at {sketch}")
@@ -83,7 +84,7 @@ def main():
         if any(tc.iterdir()):
             parser.error("toolchain directory must be empty on the first run (avoids modifying another Arduino installation)")
         marker.write_text("UnoPython private Arduino CLI toolchain\n", encoding="utf-8")
-    out = (args.output / (args.profile + ("-direct-radio" if args.direct_radio else "-direct" if args.direct_wifi else ""))).resolve()
+    out = (args.output / (args.profile + ("" if small_radio else "-official-radio"))).resolve()
     out.mkdir(parents=True, exist_ok=True)
     short = host.ShortPaths()
     atexit.register(short.close)
@@ -110,7 +111,7 @@ def main():
         run("core", "install", f"arduino:renesas_uno@{CORE}")
     lib_index_updated = False
     for lib, version in LIBS.items():
-        if lib == "ArduinoBLE" and (args.direct_radio or args.profile == "wifi"):
+        if lib == "ArduinoBLE" and (small_radio or args.profile == "wifi"):
             continue
         props = tc / "user/libraries" / lib / "library.properties"
         if not props.is_file() or f"version={version}" not in props.read_text(encoding="utf-8").splitlines():
@@ -121,10 +122,8 @@ def main():
     patch_core(core)
 
     flags = []
-    if args.direct_wifi or args.direct_radio:
-        flags.append("-DUNOPYTHON_DIRECT_WIFI=1")
-    if args.direct_radio:
-        flags.append("-DUNOPYTHON_DIRECT_BLE=1")
+    if small_radio:
+        flags += ["-DUNOPYTHON_DIRECT_WIFI=1", "-DUNOPYTHON_DIRECT_BLE=1"]
     if not args.native_backtrace:
         flags.extend(["-g0", "-UBACKTRACE_SUPPORT"])
     if not args.full_math:

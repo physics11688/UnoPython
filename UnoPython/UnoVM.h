@@ -162,6 +162,11 @@ private:
   static double decimal(const char*);
   static double powerNumber(double,double);
   bool fail(const char*);
+  // Report an error and return an empty value; shared, as there are many callers.
+  Val failed(const char*);
+  Result failure(const char* message=nullptr);
+  // Position (from 1) of a name in a list of words separated by spaces, or 0.
+  static int position(const char* name,const char* words);
   bool enterExpr();
   void compactStrings(Val* root=nullptr);
   void maybeCompactStrings(Val* root=nullptr){if(blockDepth==1&&!frameCount&&used>sizeof(strings)*3/4)compactStrings(root);}

@@ -113,20 +113,31 @@ int UnoDirectWifi::netSend(int i,const uint8_t* p,size_t n){
 int UnoDirectWifi::netRead(int i,uint8_t* p,size_t n){
   if(!valid(i)||(slots[i].kind!=TCP&&slots[i].kind!=TLS)||(!p&&n))return -1;
   if(!n)return 0;
-  bool tls=slots[i].kind==TLS;int h=slots[i].handle,available=0,connected=0;
-  char a[20];if(!handleArg(a,sizeof a,h))return -1;
-  bool listed=integer(tls?RadioCmd::TLSAvailable:RadioCmd::TCPAvailable,a,available);
-  if(!listed||available<=0){
-    if(!integer(tls?RadioCmd::TLSConnected:RadioCmd::TCPConnected,a,connected))return -1;
-    return connected>0?-2:0;
-  }
   if(n>512)n=512;
-  if(n>(size_t)available)n=(size_t)available;
-  size_t received=0;
-  if(!format(a,sizeof a,"%d,%u",h,(unsigned)n)||
-     !io.request(tls?RadioCmd::TLSRead:RadioCmd::TCPRead,a,p,n,received,true)||received>n)return -1;
-  // A successful status poll followed by an empty read is not EOF.
-  return received?(int)received:-2;
+  bool tls=slots[i].kind==TLS;int h=slots[i].handle;
+  char a[20];
+  // A TCP read returns what is there, so asking for the amount first is not
+  // needed. For TLS the connectivity firmware must not be asked to read before
+  // it reports data: its amount can be negative there.
+  // Data may arrive just before a close, hence the second look.
+  for(int look=0;;look++){
+    size_t want=n,received=0;
+    if(tls){
+      int available=0;
+      if(!handleArg(a,sizeof a,h)||!integer(RadioCmd::TLSAvailable,a,available)||available<0)available=0;
+      if(want>(size_t)available)want=(size_t)available;
+    }
+    if(want){
+      if(!format(a,sizeof a,"%d,%u",h,(unsigned)want)||
+         !io.request(tls?RadioCmd::TLSRead:RadioCmd::TCPRead,a,p,want,received,true)||received>want)return -1;
+      if(received)return (int)received;
+      if(tls)return -2; // reported data that is not there yet: not the end
+    }
+    if(look)return 0;
+    int connected=0;
+    if(!handleArg(a,sizeof a,h)||!integer(tls?RadioCmd::TLSConnected:RadioCmd::TCPConnected,a,connected))return -1;
+    if(connected>0)return -2;
+  }
 }
 int UnoDirectWifi::netSendTo(int i,const char* host,uint16_t port,const uint8_t* p,size_t n){
   if(!valid(i)||slots[i].kind!=UDP||!port||!field(host,127)||n>512||(!p&&n))return -1;

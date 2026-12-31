@@ -49,11 +49,13 @@ int main(){
   // Socket id zero is valid; TCP reads preserve whitespace, CRLF and NUL.
   p.reply(C::TCPNew,"","0");p.reply(C::TCPConnect,"0,example.org,80,5000");
   assert(d.netConnect(0,"example.org",80));p.done();
-  p.reply(C::TCPAvailable,"0","0");p.reply(C::TCPConnected,"0","1");assert(d.netRead(0,b,5)==-2);
+  p.reply(C::TCPRead,"0,5","",true);p.reply(C::TCPConnected,"0","1");assert(d.netRead(0,b,5)==-2);
   const std::string bin(" \0\r\nX",5);
-  p.reply(C::TCPAvailable,"0","5");p.reply(C::TCPRead,"0,5",bin,true);assert(d.netRead(0,b,16)==5&&!memcmp(b,bin.data(),5));
+  p.reply(C::TCPRead,"0,16",bin,true);assert(d.netRead(0,b,16)==5&&!memcmp(b,bin.data(),5));
   p.sendBytes(C::TCPSend,"0,5",bin);assert(d.netSend(0,b,5)==5);
-  p.reply(C::TCPAvailable,"0","0");p.reply(C::TCPConnected,"0","0");assert(d.netRead(0,b,16)==0);
+  p.reply(C::TCPRead,"0,16","",true);p.reply(C::TCPConnected,"0","0");p.reply(C::TCPRead,"0,16","",true);assert(d.netRead(0,b,16)==0);
+  // Data that arrived between the read and the close is still delivered.
+  p.reply(C::TCPRead,"0,16","",true);p.reply(C::TCPConnected,"0","0");p.reply(C::TCPRead,"0,16",bin,true);assert(d.netRead(0,b,16)==5);
   p.reply(C::TCPClose,"0");d.netClose(0);assert(d.netRead(0,b,5)==-1);p.done();
 
   // Malformed IDs do not accidentally connect socket zero.
@@ -77,7 +79,7 @@ int main(){
   p.reply(C::Accept,"0","-1");assert(d.netAccept(0,1,ip,port)==-2);
   p.reply(C::Accept,"0","0");p.reply(C::RemoteIP,"0","192.168.4.2");p.reply(C::RemotePort,"0","50432");
   assert(d.netAccept(0,1,ip,port)==1&&ip[3]==2&&port==50432);
-  p.reply(C::TCPAvailable,"0","4");p.reply(C::TCPRead,"0,4","GET ",true);assert(d.netRead(1,b,20)==4);
+  p.reply(C::TCPRead,"0,20","GET ",true);assert(d.netRead(1,b,20)==4);
   p.reply(C::TCPClose,"0");d.netClose(1);p.reply(C::EndServer,"0");d.netClose(0);p.done();
 
   // UDP truncated datagrams are flushed, with peer address captured first.

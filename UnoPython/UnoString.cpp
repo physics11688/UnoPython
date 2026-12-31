@@ -64,8 +64,8 @@ UnoVM::Val UnoVM::scalarString(Val v){
     if(value<0)*--q='-';
     return str(q);
   }
-  if(v.t!=FLOAT){fail("str expects a scalar value");return val();}
-  if(!isfinite(v.n)){fail("nonfinite float");return val();}
+  if(v.t!=FLOAT)return failed("str expects a scalar value");
+  if(!isfinite(v.n))return failed("nonfinite float");
   if(v.n==0)return str(signbit(v.n)?"-0.0":"0.0");
   double x=fabs(v.n);int exponent=0;
   while(x>=10){x/=10;exponent++;}

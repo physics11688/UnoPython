@@ -96,8 +96,8 @@ jobs:
           flash = int(re.findall(r"Sketch uses (\d+) bytes", text)[-1])
           ram = int(re.findall(r"Global variables use (\d+) bytes", text)[-1])
           print(f"Flash {flash}, static RAM {ram} bytes")
-          assert flash <= 170000, "Compact flash budget exceeded"
-          assert ram <= 20000, "Compact RAM budget exceeded"
+          assert flash <= 142000, "Compact flash budget exceeded"
+          assert ram <= 18000, "Compact RAM budget exceeded"
           PYCODE
       - uses: actions/upload-artifact@v4
         with:
@@ -135,7 +135,7 @@ jobs:
           cd "$home/UnoPython"
           python tools/build.py
 
-  direct-radio:
+  official-radio:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -147,27 +147,27 @@ jobs:
       - uses: arduino/setup-arduino-cli@v2
         with:
           version: "1.x"
-      - name: Build experimental dedicated radio firmware
+      - name: Build official radio library firmware
         shell: bash
         run: |
           set -o pipefail
-          python3 tools/build.py --direct-radio --profile ${{ matrix.profile }} --toolchain "$RUNNER_TEMP/uno-toolchain" --output "$RUNNER_TEMP/firmware" 2>&1 | tee direct-build.log
-      - name: Enforce direct-radio size budget
+          python3 tools/build.py --official-radio --profile ${{ matrix.profile }} --toolchain "$RUNNER_TEMP/uno-toolchain" --output "$RUNNER_TEMP/firmware" 2>&1 | tee official-build.log
+      - name: Enforce official-radio size budget
         run: |
           python3 - <<'PYCODE'
           import re
           from pathlib import Path
-          text = Path("direct-build.log").read_text()
+          text = Path("official-build.log").read_text()
           flash = int(re.findall(r"Sketch uses (\d+) bytes", text)[-1])
           ram = int(re.findall(r"Global variables use (\d+) bytes", text)[-1])
           print(f"Flash {flash}, static RAM {ram} bytes")
-          assert flash <= 142000, "Direct radio flash budget exceeded"
-          assert ram <= 18000, "Direct radio RAM budget exceeded"
+          assert flash <= 170000, "Official radio flash budget exceeded"
+          assert ram <= 20000, "Official radio RAM budget exceeded"
           PYCODE
       - uses: actions/upload-artifact@v4
         with:
-          name: UnoPython-direct-radio-${{ matrix.profile }}
+          name: UnoPython-official-radio-${{ matrix.profile }}
           path: |
-            ${{ runner.temp }}/firmware/${{ matrix.profile }}-direct-radio/UnoPython.ino.bin
-            ${{ runner.temp }}/firmware/${{ matrix.profile }}-direct-radio/UnoPython.ino.hex
+            ${{ runner.temp }}/firmware/${{ matrix.profile }}-official-radio/UnoPython.ino.bin
+            ${{ runner.temp }}/firmware/${{ matrix.profile }}-official-radio/UnoPython.ino.hex
           if-no-files-found: error

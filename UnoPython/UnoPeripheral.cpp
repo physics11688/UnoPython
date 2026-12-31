@@ -4,7 +4,7 @@ void UnoVM::clearIRQ(){for(int i=0;i<2;i++){if(irqHandlers[i]>=0)io.irqDetach(i+
 void UnoVM::dispatchIRQ(){if(inIRQ||err)return;inIRQ=true;for(int i=0;i<2&&!err;i++)if(irqHandlers[i]>=0&&io.irqTake(i+2)){Val arg=val(PIN,i+2);functionCall(irqHandlers[i],&arg,1);}inIRQ=false;}
 UnoVM::Val UnoVM::peripheralCall(int id,Val f,Val* a,int n){
  auto within=[&](int j,int lo,int hi){return j<n&&whole(a[j])&&a[j].n>=lo&&a[j].n<=hi;};
- auto bad=[&](const char* e)->Val{fail(e);return val();};
+ auto bad=[&](const char* e)->Val{return failed(e);};
  if(id==P_IRQ){if(servoPinBusy(f.aux))return bad("pin is in use by Servo");if(f.aux!=2&&f.aux!=3)return bad("IRQ only on D2 and D3");int i=f.aux-2;
   if(n==1&&a[0].t==NONE){io.irqDetach(f.aux);irqHandlers[i]=-1;return val();}
   if(n!=2||a[0].t!=NATIVE||a[0].n<100||a[0].n>=100+funcCount||a[0].tag!=runGeneration||!within(1,1,3)||funcs[(int)a[0].n-100].argc!=1)return bad("irq(handler, trigger) needs one-argument def and trigger 1..3");
@@ -29,7 +29,7 @@ UnoVM::Val UnoVM::peripheralCall(int id,Val f,Val* a,int n){
 bool UnoVM::servoPinBusy(int pin) const {for(const auto& s:servos)if(s.pin==pin)return true;return false;}
 void UnoVM::clearServos(){for(int i=0;i<SERVO_SLOTS;i++)if(servos[i].pin>=0){io.servoDetach(i,servos[i].pin);servos[i].pin=-1;}}
 UnoVM::Val UnoVM::servoCall(int id,Val f,Val* a,int n){
- auto bad=[&](const char* msg)->Val{fail(msg);return val();};
+ auto bad=[&](const char* msg)->Val{return failed(msg);};
  auto within=[&](int j,int lo,int hi){return j<n&&whole(a[j])&&a[j].n>=lo&&a[j].n<=hi;};
  if(id==SERVO_C){
    if(n!=1&&n!=3)return bad("Servo(pin) or Servo(pin, min_us, max_us)");

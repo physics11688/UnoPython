@@ -63,16 +63,16 @@ py tools/build.py --port auto        # Windows
 python3 tools/build.py --port auto   # macOS / Linux
 ```
 
-標準は軽量なWi-Fi＋BLE併用版（純正無線ドライバ）。`auto` は接続中のボードを探します。`COM5` や `/dev/cu.usbmodem...` のように直接指定もできます。最小サイズの実験版は `--direct-radio` を追加してください。書き込みを行わずビルドだけ行う場合は `--port auto` を外します。Arduino IDEでの手順も[入門ガイド](docs/quickstart.md)にあります。
+標準は軽量なWi-Fi＋BLE併用版（小型の専用無線ドライバ）。`auto` は接続中のボードを探します。`COM5` や `/dev/cu.usbmodem...` のように直接指定もできます。Arduinoの公式ライブラリを使う大きい版は `--official-radio` を追加してください。書き込みを行わずビルドだけ行う場合は `--port auto` を外します。Arduino IDEでの手順も[入門ガイド](docs/quickstart.md)にあります。
 
 ### v0.11（UNO R4 WiFi向けクロスコンパイル実測）
 
 | プロファイル | Flash | 静的RAM |
 |---|---:|---:|
-| Wi-Fi＋BLE・標準軽量版 | 161,952 B | 19,240 B |
-| Wi-Fi＋BLE・専用無線ドライバ実験版 | 135,528 B | 16,768 B |
-| Wi-Fiのみ・専用無線ドライバ実験版 | 129,984 B | 16,552 B |
-| BLEのみ・専用無線ドライバ実験版 | 129,440 B | 16,464 B |
+| Wi-Fi＋BLE・公式無線ライブラリ版（`--official-radio`） | 161,952 B | 19,240 B |
+| Wi-Fi＋BLE・標準 | 135,528 B | 16,768 B |
+| Wi-Fiのみ・標準 | 129,984 B | 16,552 B |
+| BLEのみ・標準 | 129,440 B | 16,464 B |
 
 UNO R4 WiFiはFlash 256 KiB、SRAM 32 KiB。静的RAMの数値に実行時スタック・ヒープは含みません。
 

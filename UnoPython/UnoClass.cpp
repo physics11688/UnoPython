@@ -24,31 +24,31 @@ bool UnoVM::defineFunction(int head,int last,int indent,const char* p,uint8_t ow
  funcs[funcCount++]=f;return true;
 }
 UnoVM::Result UnoVM::classStatement(int& i,int last,int indent,const char* p){
- Result bad={FAILED,val()},ok={NORMAL,val()};
- if(indent||frameCount){fail("only top-level class supported");return bad;}
- if(classCount==3){fail("maximum 3 classes");return bad;}
- char name[24];if(!identifier(p,name,sizeof name)){fail("expected class name");return bad;}
- for(int j=0;j<classCount;j++)if(!strcmp(strings+classes[j].name,name)){fail("duplicate class declaration");return bad;}
+ Result ok={NORMAL,val()};
+ if(indent||frameCount)return failure("only top-level class supported");
+ if(classCount==3)return failure("maximum 3 classes");
+ char name[24];if(!identifier(p,name,sizeof name))return failure("expected class name");
+ for(int j=0;j<classCount;j++)if(!strcmp(strings+classes[j].name,name))return failure("duplicate class declaration");
  uint8_t base=255;
  if(symbol(p,"(")){
-  char b[24];if(!identifier(p,b,sizeof b)||!symbol(p,")")){fail("single base class required");return bad;}
+  char b[24];if(!identifier(p,b,sizeof b)||!symbol(p,")"))return failure("single base class required");
   if(strcmp(b,"object")){
-   Val v;if(!get(b,v)||v.t!=CLASS||v.tag!=runGeneration){fail("unknown base class");return bad;}
+   Val v;if(!get(b,v)||v.t!=CLASS||v.tag!=runGeneration)return failure("unknown base class");
    base=(uint8_t)v.n;
   }
  }
- if(!colon(p)){fail("expected : after class");return bad;}
- int stop=blockEnd(i,indent);if(stop==i||stop>last){fail("expected indented class body");return bad;}
- Val cname=str(name);if(err)return bad;
+ if(!colon(p))return failure("expected : after class");
+ int stop=blockEnd(i,indent);if(stop==i||stop>last)return failure("expected indented class body");
+ Val cname=str(name);if(err)return failure();
  int id=classCount++;classes[id]={cname.s[0],base};
  int bodyIndent=lines[i].indent;
  for(int j=i;j<stop;){
   currentLine=lines[j].num;
-  if(lines[j].indent!=bodyIndent){fail("unexpected class indentation");return bad;}
+  if(lines[j].indent!=bodyIndent)return failure("unexpected class indentation");
   const char* q=sourceBase+lines[j].offset;
-  if(word(q,"def")){int next;if(!defineFunction(j,stop,bodyIndent,q,(uint8_t)(id+1),next))return bad;j=next;}
+  if(word(q,"def")){int next;if(!defineFunction(j,stop,bodyIndent,q,(uint8_t)(id+1),next))return failure();j=next;}
   else if(word(q,"pass")&&end(q))j++;
-  else{fail("class body supports methods and pass only");return bad;}
+  else{return failure("class body supports methods and pass only");}
  }
  i=stop;return ok;
 }
@@ -64,14 +64,14 @@ bool UnoVM::instanceOf(const Val& v,int id)const{
  return false;
 }
 UnoVM::Val UnoVM::objectMember(Val v,const char* name){
- if((v.t!=INSTANCE&&v.t!=CLASS)||v.tag!=runGeneration){fail("class/instance is only valid in its source run");return val();}
+ if((v.t!=INSTANCE&&v.t!=CLASS)||v.tag!=runGeneration)return failed("class/instance is only valid in its source run");
  int c=v.t==INSTANCE?v.col->owner:(int)v.n;
  if(v.t==INSTANCE){
   // Attribute lookup without interning new names on failed reads.
   for(int j=v.col->head;j!=CELL_END;j=links[links[j]])if(!strcmp(cstr(cells[j]),name))return cells[links[j]];
  }
  int fn=findMethod(c,name);
- if(fn<0){fail("unknown object attribute");return val();}
+ if(fn<0)return failed("unknown object attribute");
  if(v.t==CLASS){Val method=val(NATIVE,100+fn);method.tag=runGeneration;return method;}
  v.t=BOUND_METHOD;v.aux=(uint8_t)fn;return v;
 }
@@ -82,13 +82,13 @@ bool UnoVM::putAttribute(Val v,const char* name,Val item){
  cells[links[i]]=item;return true;
 }
 UnoVM::Val UnoVM::objectCall(Val f,Val* a,int n){
- if(f.tag!=runGeneration){fail("class/instance is only valid in its source run");return val();}
- if(n>3){fail("method accepts at most 3 explicit arguments");return val();}
+ if(f.tag!=runGeneration)return failed("class/instance is only valid in its source run");
+ if(n>3)return failed("method accepts at most 3 explicit arguments");
  int fn=-1;Val self;
- if(f.t==CLASS){self=newCollection(INSTANCE);if(err)return val();self.col->owner=(uint8_t)f.n;self.tag=runGeneration;fn=findMethod((int)f.n,"__init__");if(fn<0){if(n){fail("class takes no arguments");return val();}return self;}}
+ if(f.t==CLASS){self=newCollection(INSTANCE);if(err)return val();self.col->owner=(uint8_t)f.n;self.tag=runGeneration;fn=findMethod((int)f.n,"__init__");if(fn<0){if(n)return failed("class takes no arguments");return self;}}
  else{fn=f.aux;self=f;self.t=INSTANCE;self.aux=0;}
  Val args[4];args[0]=self;for(int i=0;i<n;i++)args[i+1]=a[i];
  Val result=functionCall(fn,args,n+1);if(err)return val();
- if(f.t==CLASS){if(result.t!=NONE){fail("__init__ must return None");return val();}return self;}
+ if(f.t==CLASS){if(result.t!=NONE)return failed("__init__ must return None");return self;}
  return result;
 }

@@ -2,9 +2,9 @@
 #include <string.h>
 
 UnoVM::Val UnoVM::slice(const Val& seq,const Val& first,const Val& last,const Val& stride){
- if(seq.t!=LIST&&seq.t!=STR&&seq.t!=BYTES){fail("slice requires list, str or bytes");return val();}
- if((first.t!=NONE&&!whole(first))||(last.t!=NONE&&!whole(last))||(stride.t!=NONE&&!whole(stride))){fail("slice indices must be integers or None");return val();}
- int64_t step=stride.t==NONE?1:(int64_t)stride.n;if(!step){fail("slice step cannot be zero");return val();}
+ if(seq.t!=LIST&&seq.t!=STR&&seq.t!=BYTES)return failed("slice requires list, str or bytes");
+ if((first.t!=NONE&&!whole(first))||(last.t!=NONE&&!whole(last))||(stride.t!=NONE&&!whole(stride)))return failed("slice indices must be integers or None");
+ int64_t step=stride.t==NONE?1:(int64_t)stride.n;if(!step)return failed("slice step cannot be zero");
  const int n=length(seq);
  auto bound=[&](const Val& v,bool start)->int64_t{
   if(v.t==NONE)return step>0?(start?0:n):(start?n-1:-1);
@@ -18,7 +18,7 @@ UnoVM::Val UnoVM::slice(const Val& seq,const Val& first,const Val& last,const Va
  if(seq.t==BYTES){size_t count=0;for(int64_t i=a;keep(i);i+=step)++count;Val out=bytesBuffer(count);if(err)return val();for(int64_t i=a;keep(i);i+=step)out.bytes->data[out.bytes->len++]=seq.bytes->data[i];return out;}
  // A single string never exceeds MAX_PACKET bytes (literal, concatenation, decode).
  char tmp[MAX_PACKET+1];size_t used=0;const char* src=cstr(seq);
- for(int64_t i=a;keep(i);i+=step){if(used==MAX_PACKET){fail("slice too large");return val();}tmp[used++]=src[i];}
+ for(int64_t i=a;keep(i);i+=step){if(used==MAX_PACKET)return failed("slice too large");tmp[used++]=src[i];}
  tmp[used]=0;return str(tmp);
 }
 
@@ -38,22 +38,22 @@ bool UnoVM::Parser::hasComprehension(char close)const{
 }
 UnoVM::Val UnoVM::Parser::comprehension(bool dict,bool e){
  const char* output=p;expr(false);const char* value=nullptr;
- if(dict){if(!symbol(p,":")){m.fail("expected : in dictionary comprehension");return val();}value=p;expr(false);}
+ if(dict){if(!symbol(p,":"))return m.failed("expected : in dictionary comprehension");value=p;expr(false);}
  char name[24];
- if(m.err||!word(p,"for")||!identifier(p,name,sizeof name)||!word(p,"in")){m.fail("expected for name in comprehension");return val();}
+ if(m.err||!word(p,"for")||!identifier(p,name,sizeof name)||!word(p,"in"))return m.failed("expected for name in comprehension");
  Val iterable;int64_t start=0,stop=0,step=1;bool range=false;
  const char* saved=p;
  if(word(p,"range")&&symbol(p,"(")){
   range=true;Val args[3];int n=0;
-  do{if(n==3){m.fail("range expects 1..3 arguments");return val();}args[n++]=expr(e);}while(!m.err&&symbol(p,","));
-  if(m.err||!symbol(p,")")){m.fail("expected ) after range");return val();}
-  if(e){for(int i=0;i<n;i++)if(!m.whole(args[i])){m.fail("range expects integers");return val();}start=n==1?0:(int64_t)args[0].n;stop=(int64_t)args[n==1?0:1].n;step=n==3?(int64_t)args[2].n:1;if(!step){m.fail("range step cannot be zero");return val();}}
+  do{if(n==3)return m.failed("range expects 1..3 arguments");args[n++]=expr(e);}while(!m.err&&symbol(p,","));
+  if(m.err||!symbol(p,")"))return m.failed("expected ) after range");
+  if(e){for(int i=0;i<n;i++)if(!m.whole(args[i]))return m.failed("range expects integers");start=n==1?0:(int64_t)args[0].n;stop=(int64_t)args[n==1?0:1].n;step=n==3?(int64_t)args[2].n:1;if(!step)return m.failed("range step cannot be zero");}
  }else{
   p=saved;iterable=expr(e);
-  if(e&&!m.err){stop=m.length(iterable);if(stop<0){m.fail("comprehension expects iterable");return val();}}
+  if(e&&!m.err){stop=m.length(iterable);if(stop<0)return m.failed("comprehension expects iterable");}
  }
  const char* filter=nullptr;if(word(p,"if")){filter=p;expr(false);}
- if(m.err||!symbol(p,dict?"}":"]")){m.fail("expected comprehension closing bracket");return val();}
+ if(m.err||!symbol(p,dict?"}":"]"))return m.failed("expected comprehension closing bracket");
  if(!e)return val();
  Val out=m.newCollection(dict?DICT:LIST);if(m.err)return val();
  // Python 3 comprehension variable must not leak. Save existing current-scope
@@ -78,56 +78,52 @@ UnoVM::Val UnoVM::Parser::comprehension(bool dict,bool e){
 }
 
 int UnoVM::exceptionKind(const char* name){
- const char* names[]={"RuntimeError","ValueError","TypeError","IndexError","KeyError","NameError","ZeroDivisionError","OverflowError","OSError","KeyboardInterrupt","Exception"};
- for(int i=0;i<=E_ANY;i++)if(!strcmp(name,names[i]))return i;
- return -1;
+ return position(name,"RuntimeError ValueError TypeError IndexError KeyError NameError ZeroDivisionError OverflowError OSError KeyboardInterrupt Exception")-1;
 }
 UnoVM::ErrKind UnoVM::classifyError(const char* msg){
- if(!strcmp(msg,"KeyboardInterrupt"))return E_INTERRUPT;
- if(strstr(msg,"division by zero"))return E_ZERO;
- if(strstr(msg,"unknown name"))return E_NAME;
- if(strstr(msg,"dictionary key not found"))return E_KEY;
- if(strstr(msg,"index out of range"))return E_INDEX;
- if(strstr(msg,"overflow")||strstr(msg,"numeric result out of range")||strstr(msg,"numeric literal out of range"))return E_OVERFLOW;
- if(strstr(msg,"invalid numeric")||strstr(msg,"math domain")||strstr(msg,"step cannot be zero")||strstr(msg,"invalid DAC value")||strstr(msg,"invalid sleep"))return E_VALUE;
- if(strstr(msg,"expected number")||strstr(msg,"numeric operands")||strstr(msg,"not callable")||strstr(msg,"unhashable")||strstr(msg,"must be integer")||strstr(msg,"expects numeric"))return E_TYPE;
- if(strstr(msg,"socket timeout")||strstr(msg,"connect failed")||strstr(msg,"socket read failed")||strstr(msg,"socket write failed")||strstr(msg,"I2C scan bus error")||strstr(msg,"I2C write failed"))return E_IO;
+ // Each rule is the kind's digit and a part of the message; the first match counts.
+ static const char rules[]=
+  "9KeyboardInterrupt\0" "6division by zero\0" "5unknown name\0" "4dictionary key not found\0" "3index out of range\0"
+  "7overflow\0" "7numeric result out of range\0" "7numeric literal out of range\0"
+  "1invalid numeric\0" "1math domain\0" "1step cannot be zero\0" "1invalid DAC value\0" "1invalid sleep\0"
+  "2expected number\0" "2numeric operands\0" "2not callable\0" "2unhashable\0" "2must be integer\0" "2expects numeric\0"
+  "8socket timeout\0" "8connect failed\0" "8socket read failed\0" "8socket write failed\0" "8I2C scan bus error\0" "8I2C write failed\0";
+ static_assert(E_VALUE==1&&E_TYPE==2&&E_INDEX==3&&E_KEY==4&&E_NAME==5&&E_ZERO==6&&E_OVERFLOW==7&&E_IO==8&&E_INTERRUPT==9,"digits in the rules");
+ for(const char* p=rules;*p;p+=strlen(p)+1)if(strstr(msg,p+1))return (ErrKind)(*p-'0');
  return E_RUNTIME;
 }
 UnoVM::Result UnoVM::raiseStatement(const char* p){
- Result bad={FAILED,val()};
- char name[24];if(!identifier(p,name,sizeof name)){fail("raise requires a supported exception name");return bad;}
- int kind=exceptionKind(name);if(kind<0){fail("unsupported exception type");return bad;}
+ char name[24];if(!identifier(p,name,sizeof name))return failure("raise requires a supported exception name");
+ int kind=exceptionKind(name);if(kind<0)return failure("unsupported exception type");
  const char* msg="raised exception";
- if(symbol(p,"(")){if(!symbol(p,")")){Parser q(*this,p);Val v=q.expr();if(err)return bad;if(v.t!=STR||!symbol(q.p,")")){fail("raise expects a string message");return bad;}p=q.p;msg=cstr(v);}}
- if(!end(p)){fail("unexpected text after raise");return bad;}
- fail(msg);errKind=kind==E_ANY?E_RUNTIME:(ErrKind)kind;return bad;
+ if(symbol(p,"(")){if(!symbol(p,")")){Parser q(*this,p);Val v=q.expr();if(err)return failure();if(v.t!=STR||!symbol(q.p,")"))return failure("raise expects a string message");p=q.p;msg=cstr(v);}}
+ if(!end(p))return failure("unexpected text after raise");
+ fail(msg);errKind=kind==E_ANY?E_RUNTIME:(ErrKind)kind;return failure();
 }
 
 // Prevalidate the clause layout before executing any of the bodies. The VM
 // unwinds through Result, not C++ exceptions, so the implementation also works
 // with Arduino's -fno-exceptions.
 UnoVM::Result UnoVM::tryStatement(int& i,int last,int indent,const char* p){
- Result bad={FAILED,val()};
  const int head=i-1,bodyEnd=blockEnd(i,indent);
- if(!colon(p)||bodyEnd==i||bodyEnd>last){fail("expected try: and indented block");return bad;}
+ if(!colon(p)||bodyEnd==i||bodyEnd>last)return failure("expected try: and indented block");
  int pos=bodyEnd,elsePos=-1,finallyPos=-1,handlers=0;bool bare=false;
  while(pos<last&&lines[pos].indent==indent){
   const char* q=sourceBase+lines[pos].offset;int next=blockEnd(pos+1,indent);
   if(word(q,"except")){
-   if(bare||elsePos>=0||finallyPos>=0){fail("invalid except clause order");return bad;}
-   if(symbol(q,":")){bare=true;if(!end(q)){fail("unexpected text after except");return bad;}}
-   else {char name[24];if(!identifier(q,name,sizeof name)||exceptionKind(name)<0){fail("unsupported exception type");return bad;}if(word(q,"as")&&!identifier(q,name,sizeof name)){fail("expected exception alias");return bad;}if(!colon(q)){fail("expected : after except");return bad;}}
+   if(bare||elsePos>=0||finallyPos>=0)return failure("invalid except clause order");
+   if(symbol(q,":")){bare=true;if(!end(q))return failure("unexpected text after except");}
+   else {char name[24];if(!identifier(q,name,sizeof name)||exceptionKind(name)<0)return failure("unsupported exception type");if(word(q,"as")&&!identifier(q,name,sizeof name))return failure("expected exception alias");if(!colon(q))return failure("expected : after except");}
    handlers++;
   }else if(word(q,"else")){
-   if(!handlers||elsePos>=0||finallyPos>=0||!colon(q)){fail("invalid try else clause");return bad;}elsePos=pos;
+   if(!handlers||elsePos>=0||finallyPos>=0||!colon(q))return failure("invalid try else clause");elsePos=pos;
   }else if(word(q,"finally")){
-   if(finallyPos>=0||!colon(q)){fail("invalid finally clause");return bad;}finallyPos=pos;
+   if(finallyPos>=0||!colon(q))return failure("invalid finally clause");finallyPos=pos;
   }else break;
-  if(next==pos+1||next>last){fail("expected indented exception block");return bad;}
+  if(next==pos+1||next>last)return failure("expected indented exception block");
   pos=next;if(finallyPos>=0)break;
  }
- if(!handlers&&finallyPos<0){fail("try requires except or finally");return bad;}
+ if(!handlers&&finallyPos<0)return failure("try requires except or finally");
  i=pos;
  Result result=run(head+1,bodyEnd,lines[head+1].indent,false);
  if(err&&errKind!=E_INTERRUPT){
@@ -137,7 +133,7 @@ UnoVM::Result UnoVM::tryStatement(int& i,int last,int indent,const char* p){
    if(!symbol(q,":")){char name[24];identifier(q,name,sizeof name);kind=exceptionKind(name);if(word(q,"as"))identifier(q,alias,sizeof alias);}
    if(kind==E_ANY||kind==errKind){
     const char* message=err;err=nullptr;errLine=0;currentLine=lines[j].num;
-    if(*alias){Val v=str(message);if(err||!set(alias,v)){result=bad;break;}}
+    if(*alias){Val v=str(message);if(err||!set(alias,v)){result=failure();break;}}
     int end=blockEnd(j+1,indent);result=run(j+1,end,lines[j+1].indent,false);break;
    }
   }
@@ -152,5 +148,5 @@ UnoVM::Result UnoVM::tryStatement(int& i,int last,int indent,const char* p){
   if(err||cleanup.flow!=NORMAL)return cleanup;
   err=prior;errLine=line;errKind=kind;
  }
- return err?bad:result;
+ return err?failure():result;
 }
