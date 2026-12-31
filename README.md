@@ -70,10 +70,10 @@ python3 tools/build.py --port auto   # macOS / Linux
 
 | プロファイル | Flash | 静的RAM |
 |---|---:|---:|
-| Wi-Fi＋BLE・公式無線ライブラリ版（`--official-radio`） | 155,824 B | 19,224 B |
-| Wi-Fi＋BLE・標準 | 129,248 B | 16,752 B |
-| Wi-Fiのみ・標準 | 123,912 B | 16,536 B |
-| BLEのみ・標準 | 123,280 B | 16,448 B |
+| Wi-Fi＋BLE・公式無線ライブラリ版（`--official-radio`） | 163,760 B | 19,288 B |
+| Wi-Fi＋BLE・標準 | 137,232 B | 16,816 B |
+| Wi-Fiのみ・標準 | 131,848 B | 16,600 B |
+| BLEのみ・標準 | 131,344 B | 16,512 B |
 
 UNO R4 WiFiはFlash 256 KiB、SRAM 32 KiB。静的RAMの数値に実行時スタック・ヒープは含みません。
 
