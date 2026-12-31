@@ -2,7 +2,7 @@
 
 Python 3 の一部を RA4M1 上で直接解釈する、小型の独立インタプリタの試作版です。MicroPythonそのものではありません。ESP32-S3 の純正ファームウェアは維持し、Arduino Core と WiFiS3 を使用します。Arduino公式の Servo ライブラリ（Renesas対応版）が必要です。Python側は追加ライブラリ不要です。
 
-**検証状況:** PC上で747件（500回のREPL反復を含む）のASan/UBSanテストに成功（ローカルではLeakSanitizerのみ無効）。v0.8のUNO R4 WiFiビルドはFlash 157608 B、静的RAM 23032 B。v0.9はGitHub Actionsで実コンパイルを検証します。実機への書き込み、DACの電圧、BLE電波通信、実機速度・スタック余裕は未検証です。
+**検証状況:** PC上で747件（500回のREPL反復を含む）のASan/UBSanテストに成功（ローカルではLeakSanitizerのみ無効）。v0.8のUNO R4 WiFiビルドはFlash 157608 B、静的RAM 23032 B。v0.9初回Wi-FiビルドはFlash 168792 B、静的RAM 23080 B。以降のWi-Fi・BLE・併用各プロファイルはGitHub Actionsで実コンパイルを検証します。実機への書き込み、DACの電圧、BLE電波通信、実機速度・スタック余裕は未検証です。
 
 ## 1. ファームウェアの書き込み
 
@@ -176,7 +176,7 @@ r.close()
 
 `requests.post(url, data)` も利用できます。`urequests` は別名。HTTP/1.0リクエストを送り、HTTP/1.0・1.1応答を処理します。Content-Length、接続切断、chunkedの各フレーミングに対応。ヘッダ上限8192バイト・1行511バイト、チャンクサイズ行/トレーラ127バイト。POSTのContent-Typeはtext/plain固定。応答を全量保持する `.text`・`.content`・`.json()` は未実装です。リダイレクト自動追跡、圧縮、任意ヘッダ、認証、持続接続、IPv6は未対応。HTTPは暗号化されないため、資格情報や秘密データを送らず、信頼できるLAN内で試してください。
 
-`bytes` は長さ付きバイナリ型（NULを含む）。`b'...'`、`\xNN`、添字、len、比較、真偽判定、`str.encode()`、`bytes.decode()`（NULなし、UTF-8妥当性検証なし）をサポート。512バイト×6個の参照カウント付き固定バッファを用い、参照のないバッファは再利用します。文字列は識別子と共用する1792バイトプールで、回収可能な区間には制約があるため、長時間のストリーミングでは `.decode()` の多用を避け、bytesのまま扱ってください。一般のタプル・アンパック・bytes連結は未対応。
+`bytes` は長さ付きバイナリ型（NULを含む）。`b'...'`、`\xNN`、添字、len、比較、真偽判定、`str.encode()`、`bytes.decode()`（NULなし、UTF-8妥当性検証なし）をサポート。512バイト×6個（併用版5個、BLE専用4個）の参照カウント付き固定バッファを用い、参照のないバッファは再利用します。文字列は識別子と共用する1792バイトプールで、回収可能な区間には制約があるため、長時間のストリーミングでは `.decode()` の多用を避け、bytesのまま扱ってください。一般のタプル・アンパック・bytes連結は未対応。
 
 ### 動作確認の例
 
@@ -492,7 +492,7 @@ UNO R4 WiFiのESP32-S3接続用ファームウェアとArduinoBLEを使用。Blu
 | 1 | BLE（Wi-Fi無効） |
 | 2（実験用） | 両方のライブラリをリンクする。RAM制限や無線切替の動作は要検証。同時利用は対象外 |
 
-Arduino IDEでArduinoBLEライブラリをインストールし、接続用ファームウェアを更新してから使用。CLIの例:
+Arduino IDEでArduinoBLEライブラリ（CIでは2.1.1）をインストールし、接続用ファームウェアを更新してから使用。CLIの例:
 
 ```sh
 arduino-cli lib install ArduinoBLE
@@ -516,4 +516,7 @@ while True:
 - `active()` / `active(True/False)`: 初期化・終了、`advertise(name)`: 1〜12文字のASCII名、`stop_advertising()`、`connected()`、`poll()`。
 - `read()`: 受信した最大20バイト（未受信ならNone）、`write(data)`: 接続先へ1〜20バイト送信。
 - GATT service UUID: 6E400001-B5A3-F393-E0A9-E50E24DCCA9E。RXは同UUIDの0002（write）、TXは0003（notify/read）。スマホのBLE UART対応アプリから接続可。連続パケットは取りこぼし得る。認証・暗号化・ペアリング、セントラル動作、任意GATT定義は未対応。重要な機器の制御用途には使わない。
+- 512バイトのbytesバッファはBLE専用4個、併用版5個（Wi-Fi専用は6個）に削減し、RAMを確保する。
 - BLEとWi-Fiの同時利用は不可。無線を切り替えるには先に既存の接続を停止する。物理通信・再接続・電波相互運用は実機で確認が必要。
+
+構文の先頭文字を使ってキーワードの不要な照合を省略し、通常のループなどの速度低下を抑えた。併用プロファイルでも747件のテストに成功（ホストVM 7728 B）。

@@ -42,6 +42,11 @@ class BoardIO : public UnoIO {
 #endif
 public:
   bool stopped=false;
+  void radioTick(){
+#if UNO_BLE
+    pollRadio();
+#endif
+  }
   void text(const char* s) override {Serial.print(s);}
   void number(double v,bool floating) override {if(floating)Serial.print(v,6);else Serial.print((long)v);}
   bool interrupted() override {
@@ -156,8 +161,8 @@ static void lineReceived(){input[inputLen]=0;if(overflow){Serial.println("Line t
   else if(!strcmp(input,":load"))Serial.println(loadProgram()?"Loaded main.py; use :run":"No valid saved program");
   else if(!strcmp(input,":erase")){write32(0,0);Serial.println("Saved program disabled (not securely wiped)");}
   else if(!strcmp(input,":list")){Serial.print(program);if(!programLen)Serial.println("No program");}
-  else if(!strcmp(input,":reset")){vm.reset();Serial.println("VM variables, sockets and servos cleared; other pins and Wi-Fi unchanged");}
+  else if(!strcmp(input,":reset")){vm.reset();Serial.println("VM variables, sockets, servos and BLE cleared; other pins and Wi-Fi unchanged");}
   else if(!strcmp(input,":help"))help();else Serial.println("Unknown command; :help");
 }else if(inputLen)runSource(input,true);inputLen=0;overflow=false;prompt();}
 void setup(){Serial.begin(115200);analogReadResolution(14);analogWriteResolution(8);uint32_t start=millis();while(!Serial&&(uint32_t)(millis()-start)<500)delay(1);Serial.println("\nUnoPython 0.9 - UNO R4 WiFi");help();bool skip=false;start=millis();while((uint32_t)(millis()-start)<2000){if(Serial.available()){while(Serial.available())Serial.read();skip=true;break;}delay(5);}if(loadProgram()){if(skip)Serial.println("Autorun skipped; :run or :erase");else runSource(program,false);}prompt();}
-void loop(){while(Serial.available()){int c=Serial.read();if(c==3){inputLen=0;overflow=false;previousCR=false;if(paste){paste=false;programLen=0;program[0]=0;pasteError=false;}Serial.println("\nKeyboardInterrupt");prompt();continue;}if(c==4&&paste){if(inputLen||overflow){lineReceived();}if(paste)finishPaste();previousCR=false;continue;}if(c=='\r'){lineReceived();previousCR=true;continue;}if(c=='\n'){if(!previousCR)lineReceived();previousCR=false;continue;}previousCR=false;if(c==8||c==127){if(inputLen&&!overflow)inputLen--;continue;}if(c==0||c<32){if(c!='\t')continue;}if(inputLen+1<sizeof(input))input[inputLen++]=(char)c;else overflow=true;}}
+void loop(){hw.radioTick();while(Serial.available()){int c=Serial.read();if(c==3){inputLen=0;overflow=false;previousCR=false;if(paste){paste=false;programLen=0;program[0]=0;pasteError=false;}Serial.println("\nKeyboardInterrupt");prompt();continue;}if(c==4&&paste){if(inputLen||overflow){lineReceived();}if(paste)finishPaste();previousCR=false;continue;}if(c=='\r'){lineReceived();previousCR=true;continue;}if(c=='\n'){if(!previousCR)lineReceived();previousCR=false;continue;}previousCR=false;if(c==8||c==127){if(inputLen&&!overflow)inputLen--;continue;}if(c==0||c<32){if(c!='\t')continue;}if(inputLen+1<sizeof(input))input[inputLen++]=(char)c;else overflow=true;}}

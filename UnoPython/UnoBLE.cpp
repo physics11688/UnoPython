@@ -29,7 +29,7 @@ UnoVM::Val UnoVM::bleCall(int id,Val* a,int n){
  if(id==BLE_STOP_ADV&&n==0){io.bleStopAdvertising();return val();}
  if(id==BLE_CONNECTED&&n==0)return val(BOOL,io.bleConnected());
  if(id==BLE_POLL&&n==0){io.blePoll();return val();}
- if(id==BLE_READ&&n==0){Val out=bytesBuffer();if(err)return val();int count=io.bleRead(out.bytes->data,20);if(count<0||count>20)return bad("BLE read failed");if(!count)return val();out.bytes->len=(uint16_t)count;return out;}
+ if(id==BLE_READ&&n==0){uint8_t data[20];int count=io.bleRead(data,sizeof data);if(count<0||count>20)return bad("BLE read failed");return count?makeBytes(data,(size_t)count):val();}
  if(id==BLE_WRITE&&n==1){
   const uint8_t* data;size_t size;if(!payload(a[0],data,size))return val();
   if(!size||size>20)return bad("BLE write requires 1..20 bytes");
