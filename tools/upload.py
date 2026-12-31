@@ -67,6 +67,10 @@ def wait_for(port, markers, timeout, display=False):
     raise TimeoutError(f"No completion response; output tail: {data[-300:]!r}")
 
 
+UNOOS = (99, 0)  # its transfer protocol, in place of a version number
+SHELL = (b" > ", b"# ")
+
+
 def synchronize(port):
     """Stop a running program and wait for the actual firmware, including a cold boot."""
     port.reset_input_buffer()
@@ -74,15 +78,26 @@ def synchronize(port):
     while time.monotonic() < deadline:
         port.write(b"\x03")
         try:
-            wait_for(port, b">>> ", min(0.5, deadline - time.monotonic()))
+            tail = wait_for(port, (b">>> ",) + SHELL, min(0.5, deadline - time.monotonic()))
+            if tail.endswith(SHELL):
+                # The UnoOS shell confirms Ctrl+C; its editors do not, and must
+                # not receive a command as text.
+                if b"^C" not in tail:
+                    continue
+                port.write(b"python\n")
+                tail = wait_for(port, (b">>> ",) + SHELL, 5)
+                if tail.endswith(SHELL):
+                    raise RuntimeError(tail.decode(errors="replace").strip())
             break
         except TimeoutError:
             pass
     else:
-        raise TimeoutError("No UnoPython prompt; check port, firmware and USB cable")
+        raise TimeoutError("No UnoPython prompt; close an open editor on the board, check port, firmware and USB cable")
     # A distinctive reply from :help disambiguates stray prompts after reset.
     port.write(b":help\n")
-    response = wait_for(port, (b"startup window.\r\n>>> ", b"startup window.\n>>> "), 5)
+    response = wait_for(port, (b"startup window.\r\n>>> ", b"startup window.\n>>> ", b":quit\r\n>>> "), 5)
+    if b"UnoOS Python 1 |" in response:
+        return UNOOS
     version = re.search(rb"UnoPython (\d+)\.(\d+)\s*\|", response)
     if not version:
         raise RuntimeError("Cannot identify UnoPython firmware version")
@@ -91,6 +106,26 @@ def synchronize(port):
 
 def transfer(port, lines, *, store=False, save=False, timeout=60):
     version = synchronize(port)
+    if version != UNOOS:
+        send(port, version, lines, b":store" if store else b":end", timeout)
+        if save:
+            port.write(b":save\n")
+            response = wait_for(port, b">>> ", 180, True)
+            if b"Saved main.py" not in response:
+                raise RuntimeError("Save failed")
+        return
+    # UnoOS keeps no program between commands, so a tested one is sent again to save it.
+    if store and not save:
+        raise RuntimeError("--store needs --save with UnoOS")
+    if not store:
+        send(port, version, lines, b":end", timeout)
+    if save:
+        send(port, version, lines, b":save", 60)
+    port.write(b":quit\n")
+    wait_for(port, SHELL, 5)
+
+
+def send(port, version, lines, command, timeout):
     port.write(b":paste\n")
     wait_for(port, b"... ", 5)
     for line in lines:
@@ -98,8 +133,7 @@ def transfer(port, lines, *, store=False, save=False, timeout=60):
         response = wait_for(port, b"... ", 5)
         if b"too long" in response or b"too large" in response:
             raise RuntimeError(response.decode(errors="replace").strip())
-    command = b":store" if store else b":end"
-    success = b"STORED" if store else b"OK"
+    success = {b":store": b"STORED", b":end": b"OK", b":save": b"SAVED"}[command]
     if version >= (0, 12):
         # Program output cannot accidentally match a fresh transaction ID.
         token = secrets.token_hex(4).encode("ascii")
@@ -119,11 +153,6 @@ def transfer(port, lines, *, store=False, save=False, timeout=60):
     result = wait_for(port, success_markers + fail_markers, timeout, True)
     if not result.endswith(success_markers):
         raise RuntimeError("The program reported an error; see the output above")
-    if save:
-        port.write(b":save\n")
-        response = wait_for(port, b">>> ", 180, True)
-        if b"Saved main.py" not in response:
-            raise RuntimeError("Save failed")
 
 
 def find_port(list_ports):

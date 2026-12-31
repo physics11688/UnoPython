@@ -88,6 +88,42 @@ class UploadTests(unittest.TestCase):
             self.execute(port, save=True)
         self.assertNotIn(b":save\n", port.commands)
 
+    def test_unoos(self):
+        class UnoOS:
+            """The integrated firmware: shell first, then its Python mode."""
+            def __init__(self, busy=0):
+                self.rx, self.log, self.python, self.paste, self.busy = bytearray(), [], False, False, busy
+            in_waiting = property(lambda self: len(self.rx))
+            def reset_input_buffer(self): self.rx.clear()
+            def read(self, n):
+                out = bytes(self.rx[:n]); del self.rx[:n]; return out
+            def write(self, data):
+                self.log.append(data)
+                if data == b"\x03" and self.busy:  # a running program, then its shell prompt
+                    self.busy -= 1; reply = "\r\n[Python] 中断しました。\r\nroot@uno:/# "
+                elif data == b"\x03": self.python = False; reply = "^C\r\n選択 > "
+                elif data == b"python\n": self.python = True; reply = "python\r\nPythonモード\r\n>>> "
+                elif data == b":help\n": reply = ":help\r\nUnoOS Python 1 | :paste :end :save :quit\r\n>>> "
+                elif data == b":paste\n": self.paste = True; reply = "... "
+                elif data == b":quit\n": reply = "[Python] 終了しました。\r\nroot@uno:/# "
+                elif data.startswith((b":end ", b":save ")):
+                    name, token = data.decode().split()
+                    reply = f"[RESULT {token} {'OK' if name == ':end' else 'SAVED'}]\r\n>>> "
+                else: assert self.paste; reply = "... "
+                self.rx += reply.encode()
+        def names(**options):
+            port = UnoOS(options.pop("busy", 0))
+            with contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO(), encoding="utf-8")):
+                upload.transfer(port, [b"print(1)"], timeout=5, **options)
+            return [x.split()[0] if x != b"\x03" else x for x in port.log]
+        start = [b"\x03", b"python", b":help", b":paste", b"print(1)"]
+        self.assertEqual(names(), start + [b":end", b":quit"])
+        self.assertEqual(names(busy=2), [b"\x03"] * 2 + start + [b":end", b":quit"])
+        self.assertEqual(names(save=True), start + [b":end", b":paste", b"print(1)", b":save", b":quit"])
+        self.assertEqual(names(save=True, store=True), start + [b":save", b":quit"])
+        with self.assertRaises(RuntimeError):
+            names(store=True)
+
     def test_split_japanese_output(self):
         class Bytewise(FakePort):
             in_waiting = 1

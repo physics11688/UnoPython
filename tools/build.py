@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the compact UNO R4 WiFi firmware with a private, pinned Arduino CLI toolchain."""
 import argparse
+import atexit
 import json
 import os
 from pathlib import Path
@@ -76,20 +77,23 @@ def main():
     if not cli:
         parser.error("Arduino CLIが見つかりません。Arduino IDE 2、またはArduino CLIをインストールしてください。")
     tc = args.toolchain.resolve()
-    problem = host.check_toolchain_path(tc)
-    if problem:
-        parser.error(problem)
     tc.mkdir(parents=True, exist_ok=True)
     marker = tc / ".unopython-toolchain"
     if not marker.exists():
         if any(tc.iterdir()):
             parser.error("toolchain directory must be empty on the first run (avoids modifying another Arduino installation)")
         marker.write_text("UnoPython private Arduino CLI toolchain\n", encoding="utf-8")
+    out = (args.output / (args.profile + ("-direct-radio" if args.direct_radio else "-direct" if args.direct_wifi else ""))).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    short = host.ShortPaths()
+    atexit.register(short.close)
+    # From here on use only these names; resolving them would undo the shortening.
+    sketch, out, tc = short(sketch.parent) / sketch.name, short(out), short(tc)
     config = tc / "arduino-cli.yaml"
     # Explicit private directories override the user's Arduino configuration.
     config.write_text(json.dumps({"directories": {
         "data": str(tc / "data"), "downloads": str(tc / "downloads"), "user": str(tc / "user")
-    }}), encoding="utf-8")
+    }, "build_cache": {"path": str(tc / "cache")}}), encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith("ARDUINO_DIRECTORIES_")}
     if sys.platform == "win32":
         # The compiler's temporary files must not land in a user folder with a non-ASCII name.
@@ -98,7 +102,7 @@ def main():
         env["TMP"] = env["TEMP"] = str(temporary)
     def run(*parts):
         subprocess.run([cli, "--config-file", str(config), *map(str, parts)],
-                       cwd=ROOT, env=env, check=True)
+                       cwd=tc, env=env, check=True)
 
     core = tc / "data/packages/arduino/hardware/renesas_uno" / CORE
     if not core.is_dir():
@@ -116,8 +120,6 @@ def main():
             run("lib", "install", f"{lib}@{version}")
     patch_core(core)
 
-    out = (args.output / (args.profile + ("-direct-radio" if args.direct_radio else "-direct" if args.direct_wifi else ""))).resolve()
-    out.mkdir(parents=True, exist_ok=True)
     flags = []
     if args.direct_wifi or args.direct_radio:
         flags.append("-DUNOPYTHON_DIRECT_WIFI=1")
@@ -144,7 +146,7 @@ def main():
         port = args.port
         if port == "auto":
             listing = subprocess.run([cli, "--config-file", str(config), "board", "list", "--json"],
-                                     cwd=ROOT, env=env, check=True, stdout=subprocess.PIPE).stdout
+                                     cwd=tc, env=env, check=True, stdout=subprocess.PIPE).stdout
             port = host.only_board(host.boards_from_cli(listing.decode("utf-8")))
             print(f"Port: {port}", flush=True)
         run("upload", "--fqbn", FQBN, "--port", port, "--input-dir", out, sketch)
@@ -158,7 +160,7 @@ if __name__ == "__main__":
     except subprocess.CalledProcessError as exc:
         print(f"\nコマンドが失敗しました（終了コード {exc.returncode}）。上のメッセージを確認してください。", file=sys.stderr)
         rosetta = Path("/Library/Apple/usr/share/rosetta").exists()
-        for hint in host.failure_hints([ROOT, Path.cwd()], machine=platform.machine(), rosetta=rosetta,
+        for hint in host.failure_hints(machine=platform.machine(), rosetta=rosetta,
                                        uploading="upload" in exc.cmd):
             print(f"- {hint}", file=sys.stderr)
         sys.exit(1)

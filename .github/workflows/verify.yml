@@ -125,7 +125,15 @@ jobs:
           version: "1.x"
       - run: python tests/test_upload.py
       - run: python tests/test_platform.py
-      - run: python tools/build.py
+      # A home folder like many users have: Japanese name, spaces, deep.
+      - name: Build in a home folder with a Japanese name
+        shell: bash
+        run: |
+          home="$HOME/山田 太郎/OneDrive - 学校/ドキュメント/Arduino の練習"
+          mkdir -p "$home"
+          cp -R . "$home/UnoPython"
+          cd "$home/UnoPython"
+          python tools/build.py
 
   direct-radio:
     runs-on: ubuntu-latest

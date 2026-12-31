@@ -73,15 +73,75 @@ def only_board(ports):
     raise RuntimeError("ボードが複数あります。ポート名を指定してください: " + ", ".join(ports))
 
 
-def check_toolchain_path(toolchain, platform=sys.platform):
-    """Return why this directory cannot work, or None. Windows tools stop at 259 characters."""
-    if platform == "win32" and len(str(toolchain)) + LONGEST_TOOLCHAIN_FILE > 259:
-        return (f"フォルダのパスが長すぎてWindowsではビルドできません: {toolchain}\n"
-                "C:\\UnoPython のような短い場所へ移すか、--toolchain C:\\uno-tools を指定してください。")
-    return None
+def needs_short_path(path):
+    """The Windows compiler fails beyond 259 characters and on many non-ASCII paths."""
+    return not str(path).isascii() or len(str(path)) + LONGEST_TOOLCHAIN_FILE > 259
 
 
-def failure_hints(paths, platform=sys.platform, machine="", rosetta=True, uploading=False):
+class WindowsDrives:
+    """The calls behind the `subst` command. Letters last until logout or remove()."""
+    def __init__(self):
+        import ctypes
+        self.ctypes = ctypes
+        self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    def target(self, letter):
+        """What a letter stands for; an empty string if it is free."""
+        text = self.ctypes.create_unicode_buffer(32768)
+        return text.value if self.kernel.QueryDosDeviceW(letter + ":", text, len(text)) else ""
+
+    def add(self, letter, folder):
+        if not self.kernel.DefineDosDeviceW(0, letter + ":", folder):
+            raise RuntimeError(f"ドライブ {letter}: を割り当てられません（エラー {self.ctypes.get_last_error()}）")
+
+    def remove(self, letter, folder):
+        self.kernel.DefineDosDeviceW(6, letter + ":", folder)  # only this exact definition
+
+
+class ShortPaths:
+    """Let the build work in any folder, such as a home folder with a Japanese name.
+
+    On Windows, folders the compiler cannot handle get a temporary drive letter.
+    Elsewhere, and for ordinary Windows folders, paths stay as they are.
+    """
+    def __init__(self, platform=sys.platform, drives=None):
+        self.active = platform == "win32"
+        self.drives = drives
+        self.mapped = []  # (folder, letter, ours)
+
+    def __call__(self, path):
+        if not self.active or not needs_short_path(path):
+            return path
+        for folder, letter, _ in self.mapped:
+            if path.is_relative_to(folder):
+                short = type(path)(letter + ":\\") / path.relative_to(folder)
+                if not needs_short_path(short):
+                    return short
+        self.drives = self.drives or WindowsDrives()
+        folder = str(path)
+        # Windows notes \\??\\C:\\folder, or \\??\\UNC\\server\\share for a network folder.
+        known = "\\??\\" + ("UNC" + folder[1:] if folder.startswith("\\\\") else folder)
+        letters = {letter: self.drives.target(letter) for letter in "UVWXYZTSRQPONMLKJIHG"}
+        # A build that was killed, or one still running, may have left it assigned.
+        letter = next((k for k, v in letters.items() if v.lower() == known.lower()), None)
+        ours = letter is None
+        if ours:
+            letter = next((k for k, v in letters.items() if not v), None)
+            if letter is None:
+                raise RuntimeError("空いているドライブ文字がありません。C:\\UnoPython のような短い場所で実行してください。")
+            self.drives.add(letter, folder)
+            print(f"{letter}: = {folder}（ビルド中だけ使う短い名前）", flush=True)
+        self.mapped.append((path, letter, ours))
+        return type(path)(letter + ":\\")
+
+    def close(self):
+        while self.mapped:
+            folder, letter, ours = self.mapped.pop()
+            if ours:
+                self.drives.remove(letter, str(folder))
+
+
+def failure_hints(platform=sys.platform, machine="", rosetta=True, uploading=False):
     """Likely platform-specific causes, shown only after a build or upload failed."""
     if uploading:
         hints = ["シリアルモニタなど、ポートを使うアプリを閉じてから再実行してください。"]
@@ -89,10 +149,6 @@ def failure_hints(paths, platform=sys.platform, machine="", rosetta=True, upload
             hints.append("permission denied の場合は、ユーザーを dialout グループに追加してください。")
         return hints
     hints = []
-    if platform == "win32" and any(len(str(path)) > 40 for path in paths):
-        hints.append("パスが長いと失敗することがあります。C:\\UnoPython のような短い場所で試してください。")
-    if platform == "win32" and any(not str(path).isascii() for path in paths):
-        hints.append("パスに日本語などが含まれています。C:\\UnoPython のような英数字だけの場所で試してください。")
     if platform == "darwin" and machine == "arm64" and not rosetta:
         hints.append("AppleシリコンのMacではRosettaが必要です: softwareupdate --install-rosetta")
     return hints
