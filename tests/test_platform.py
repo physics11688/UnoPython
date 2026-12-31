@@ -118,4 +118,5 @@ class PlatformTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    host.use_safe_output()  # as the tools do; a Windows console may lack Japanese
     unittest.main()
