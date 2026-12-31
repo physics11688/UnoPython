@@ -63,10 +63,17 @@ private:
 #endif
 public:
   bool stopped=false;
+  uint32_t lowestGap=UINT32_MAX;
   // The heap grows up towards the stack and nothing traps an overlap on this board.
-  bool stackLow() override {return (char*)__builtin_frame_address(0)-(char*)_sbrk(0)<UnoVM::STACK_RESERVE;}
+  bool stackLow() override {
+    const uintptr_t sp=(uintptr_t)__builtin_frame_address(0),heap=(uintptr_t)_sbrk(0);
+    const uintptr_t gap=sp>heap?sp-heap:0;
+    if(gap<lowestGap)lowestGap=(uint32_t)gap;
+    return gap<UnoVM::STACK_RESERVE;
+  }
+  uint32_t minStackGap() const override{return lowestGap;}
   // A Ctrl+C stops the run it was typed in, never the following ones.
-  void beginRun() override {stopped=false;}
+  void beginRun() override {stopped=false;lowestGap=UINT32_MAX;}
   void radioTick(){
 #if UNO_BLE
     pollRadio();

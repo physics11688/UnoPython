@@ -354,5 +354,26 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  vm.reset();test("import time\nprint(time.time()>0)","True\n"); // :reset keeps the clock
  io.lost=9;error("time.sync()","time server did not answer");io.lost=0;io.connected=false;error("time.sync()","connect Wi-Fi");
  for(int i=0;i<6;i++){io.connected=true;io.lost=9;error("time.sync()","did not answer");}io.lost=0;io.serverTime=0; // no socket is lost
+ // Compact value tags: exact integer extremes, doubles, bool and stale
+ // native/class generations survive storage and aliases without truncation.
+ vm.reset();
+ test("a=2147483647\nb=-2147483647-1\nc=1.25\nprint(a,b,c,True+1,False==0)\nprint(a-1,b+1,b%3,b//3)","2147483647 -2147483648 1.25 2 True\n2147483646 -2147483647 1 -715827883\n");
+ error("print(a+1)","out of range");error("print(b//-1)","out of range");
+ test("print(b%-1,b/-1==2147483648.0)","0 True\n");
+ // Copy shares nested values as before but not the outer dictionary/list.
+ vm.reset();
+ test("a=[1,[2],3]\nb=list(a)\nb[0]=9\nb[1].append(4)\nd={'a':a,'b':b}\ne=dict(d)\ne['a']=[5]\nprint(a,b,e['a'],d['a'])","[1, [2, 4], 3] [9, [2, 4], 3] [5] [1, [2, 4], 3]\n");
+ // Packed physical-line metadata: exact source restoration at 2047 bytes and
+ // branch targets through comments, CRLF, blank lines, and deepest valid lines.
+ vm.reset();
+ {std::string source="#"+std::string(189,'a')+"\n";for(int i=0;i<9;i++)source+="#"+std::string(189,'b')+"\n";
+  source+="if True: # branch\r\n    print(7)\r\n";
+  size_t rest=2047-source.size();assert(rest>1&&rest<192);source+="#"+std::string(rest-1,'c');
+  assert(source.size()==2047);test(source.c_str(),"7\n");}
+ test("x=0\nfor i in range(10):\n    if i%2==0:\n        x+=i\n    elif i%3==0:\n        x-=i\n    else:\n        x+=1\nprint(x)","11\n");
+ // Literal bytes reuse must not alias mutable NeoPixel buffers.
+ vm.reset();test("from neopixel import NeoPixel\na=b'abc'\nn=NeoPixel(6,1)\nn[0]=(97,98,99)\nb=b'abc'\nn[0]=(1,2,3)\nprint(a,b,n[0])","b'abc' b'abc' [1, 2, 3]\n");
+ vm.reset();test("b=b'abc'\nfor i in range(1000):\n    b=b'abc'\na=[1,2,3]\nprint(len(a))","3\n");auto mem=vm.memoryUsage();assert(mem.peakBytes==3&&mem.peakCells>=3&&mem.peakCells<=64);
+ ++count;
  std::cout<<count<<" tests passed; UnoVM sizeof on host = "<<sizeof(UnoVM)<<" bytes\n";
 }

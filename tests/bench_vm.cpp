@@ -32,6 +32,8 @@ int main(){
   {"list allocation + append","total=0\nfor i in range(3000):\n    a=[]\n    for j in range(48):\n        a.append(j)\n    total+=sum(a)\nprint(total)",3384000},
   {"bytes allocation","total=0\nfor i in range(100000):\n    b=b'abcdef'\n    total+=len(b)\nprint(total)",600000},
   {"string conversion","total=0\nfor i in range(10000):\n    s=str(i)\n    total+=len(s)\nprint(total)",38890},
+  {"nested branches","total=0\nfor i in range(100000):\n    if i%2==0:\n        total+=1\n        pass\n        pass\n    else:\n        total+=2\n        pass\n        pass\nprint(total)",150000},
+  {"list copy","a=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]\ntotal=0\nfor i in range(20000):\n    b=list(a)\n    total+=len(b)\nprint(total)",400000},
   {"dictionary lookup","d={'one':1,'two':2,'three':3,'four':4}\ntotal=0\nfor i in range(100000):\n    total+=d['four']\nprint(total)",400000}
  };
  for(const auto& c:cases){

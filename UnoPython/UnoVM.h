@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
 #include "UnoConfig.h"
 
 // All persistent VM storage is bounded. Hardware access is injected by the host.
@@ -10,7 +11,8 @@ struct UnoIO {
   virtual void beginRun(){} // each execute(): forget an earlier interrupt request
   virtual bool interrupted()=0;
   virtual void pause(uint32_t ms)=0;
-  virtual bool stackLow(){return false;} // asked before every nested block, call and expression
+  virtual bool stackLow(){return false;}
+  virtual uint32_t minStackGap() const{return UINT32_MAX;} // unavailable on generic hosts // asked before every nested block, call and expression
   virtual uint32_t ticks()=0;
   virtual void mode(int pin,int mode)=0;
   virtual int read(int pin)=0;
@@ -83,6 +85,9 @@ public:
   // Stop servo signals without erasing REPL variables or Wi-Fi state.
   void stopOutputs(){clearServos();stopTone();}
   bool execute(char* source,bool interactive=false); // temporarily modifies, then restores source
+  struct MemoryUsage {uint16_t strings,peakStrings,bytes,peakBytes;uint8_t cells,peakCells;};
+  MemoryUsage memoryUsage() const{return {used,stringPeak,byteHigh,bytePeak,cellCount,cellPeak};}
+  void reportMemory();
   const char* error() const {return err;}
   int errorLine() const {return errLine;}
   static double sine(double x,int turn); // small build only: turn 0 sine, 1 cosine
@@ -95,38 +100,75 @@ private:
   static constexpr int MAX_PACKET=512, BYTE_SLOTS=6, NET_SLOTS=UNO_WIFI?4:1;
   // One bounded arena, shared by all bytes objects. No heap allocations.
   static constexpr size_t BYTE_ARENA=1152;
-  struct ByteBlock {uint16_t refs=0,len=0,port=0;uint8_t ip[4]={};uint8_t* data=nullptr;};
+  struct ByteBlock {uint16_t refs=0,len=0,port=0;uint8_t ip[4]={};uint16_t offset=0;bool literal=false;};
   uint8_t byteArena[BYTE_ARENA];
-  uint16_t byteHigh=0;
+  uint16_t byteHigh=0,bytePeak=0;
+  uint8_t* byteData(const ByteBlock& b){return byteArena+b.offset;}
   void compactBytes();
-  struct Collection {uint16_t refs=0;uint8_t type=0,head=254,len=0,tail=254,owner=0;};
+  struct Collection {uint32_t generation=0;uint16_t refs=0;uint8_t type=0,head=254,len=0,tail=254,owner=0;};
   static_assert(STRIP<32,"type sets are 32-bit masks");
   static bool oneOf(uint8_t t,uint32_t set){return set>>t&1;}
   static bool collectionRef(uint8_t t){return oneOf(t,1UL<<LIST|1UL<<DICT|1UL<<COLMETHOD|1UL<<INSTANCE|1UL<<BOUND_METHOD);}
+  // 12-byte, four-byte-aligned tagged value. Copy via memcpy rather than
+  // dereferencing an unaligned double or pointer. Tagged native/class IDs
+  // need only one word, so the other word holds the full generation/handle.
+  // Instances keep their generation in the shared collection descriptor.
+  // A strip method uses spare bits above the five-bit GPIO number.
   struct Val {
-    union {double n;uint32_t raw[2];uint16_t s[4];ByteBlock* bytes;Collection* col;};
-    uint32_t tag=0;uint8_t t=NONE,aux=0;
-    Val():n(0){} Val(const Val& o):n(0),tag(o.tag),t(o.t),aux(o.aux){copy(o);}
-    // Most values are plain numbers: test once for a pooled object, then copy bits.
+    union {uint32_t raw[2];uint16_t s[4];};
+    uint8_t t=NONE,aux=0;
+    Val():raw{0,0}{} Val(const Val& o):raw{0,0},t(o.t),aux(o.aux){copy(o);}
+    double number()const{
+      if(t==NATIVE||t==CLASS)return raw[0];
+      if((t==INT||t==BOOL)&&!aux)return integer();
+      double x;memcpy(&x,raw,sizeof x);return x;
+    }
+    int32_t integer()const{int32_t v;memcpy(&v,raw,sizeof v);return v;}
+    void setInt(int32_t v){memcpy(raw,&v,sizeof v);raw[1]=0;aux=0;}
+    void setNumber(double x){
+      if(t==NATIVE||t==CLASS){raw[0]=(uint32_t)x;raw[1]=0;}
+      else if(t==INT||t==BOOL){
+        // Preserve any existing non-32-bit payloads (e.g. unsigned NTP time).
+        // Ordinary integer bytecode paths use intVal and never convert twice.
+        if(x>=-2147483648.0&&x<=2147483647.0){int32_t v=(int32_t)x;if(double(v)==x){setInt(v);return;}}
+        aux=1;memcpy(raw,&x,sizeof x);
+      }else memcpy(raw,&x,sizeof x);
+    }
+    ByteBlock* bytes()const{ByteBlock* p;memcpy(&p,raw,sizeof p);return p;}
+    Collection* col()const{Collection* p;memcpy(&p,raw,sizeof p);return p;}
+    void setBytes(ByteBlock* p){raw[0]=raw[1]=0;memcpy(raw,&p,sizeof p);}
+    void setCol(Collection* p){raw[0]=raw[1]=0;memcpy(raw,&p,sizeof p);}
+    uint32_t tag()const{
+      if(t==INSTANCE||t==BOUND_METHOD)return col()->generation;
+      if(t==STRIP)return (aux>>5)==1?NP_WRITE:(aux>>5)==2?NP_FILL:0;
+      return raw[1];
+    }
+    void setTag(uint32_t v){
+      if(t==INSTANCE||t==BOUND_METHOD)col()->generation=v;
+      else if(t==STRIP)aux=uint8_t((aux&31)|(v==NP_WRITE?32:v==NP_FILL?64:0));
+      else raw[1]=v;
+    }
     bool pooled() const{return oneOf(t,1UL<<BYTES|1UL<<DGRAM|1UL<<STRIP)||collectionRef(t);}
-    void count(int d){if(collectionRef(t)){if(col)col->refs+=d;}else if(bytes)bytes->refs+=d;}
+    void count(int d){if(collectionRef(t)){if(col())col()->refs+=d;}else if(bytes())bytes()->refs+=d;}
     void copy(const Val& o){raw[0]=o.raw[0];raw[1]=o.raw[1];if(pooled())count(1);}
     void release(){if(pooled())count(-1);}
     ~Val(){release();}
-    Val& operator=(const Val& o){if(this!=&o){release();tag=o.tag;t=o.t;aux=o.aux;copy(o);}return *this;}
+    Val& operator=(const Val& o){if(this!=&o){release();t=o.t;aux=o.aux;copy(o);}return *this;}
   };
+  static_assert(sizeof(double)==8 && sizeof(void*)<=8 && sizeof(Val)==12,"compact value layout");
   enum NetMode:uint8_t {FREE,TCP_NEW,TCP_BOUND,TCP_STREAM,TCP_LISTEN,UDP_NEW,UDP_BOUND,HTTP_STREAM};
   struct NetState {uint32_t generation=0,timeout=5000,remaining=0,chunk=0;uint16_t port=0,status=0;uint8_t mode=FREE;bool sized=false,chunked=false,done=false,chunkCRLF=false,rxFault=false;uint8_t rxPos=0,rxEnd=0,rx[64];};
   ByteBlock bytePool[BYTE_SLOTS];
   static constexpr int COL_SLOTS=12,CELL_SLOTS=64;
   enum :uint8_t {CELL_END=254,CELL_FREE=255};
-  Collection collections[COL_SLOTS]; Val cells[CELL_SLOTS]; uint8_t links[CELL_SLOTS];
+  Collection collections[COL_SLOTS]; Val cells[CELL_SLOTS]; uint8_t links[CELL_SLOTS]; uint8_t freeHint=CELL_SLOTS,cellCount=0,cellPeak=0;
+  void freeCell(int i){cells[i]=val();links[i]=CELL_FREE;--cellCount;if(i<freeHint)freeHint=(uint8_t)i;}
   void collect(); void clearCollections(); Val newCollection(Type); bool addItem(const Val&,const Val&,const Val&);
   int itemCell(const Val&,int); int dictCell(const Val&,const Val&); bool keyOK(const Val&); bool equal(const Val&,const Val&,int=0);
   Val subscript(Val,Val); Val slice(const Val&,const Val&,const Val&,const Val&); bool putItem(Val,Val,Val); Val collectionMember(Val,const char*); Val collectionCall(Val,Val*,int);
   bool contains(const Val&,const Val&); void showCollection(Val,int); Val iterationItem(const Val&,int);
   NetState nets[NET_SLOTS];uint32_t nextHandle=0;
-  Val makeBytes(const uint8_t*,size_t);Val bytesBuffer(size_t need=MAX_PACKET);Val address(const char*,int);Val peerAddress(const uint8_t*,uint16_t);
+  Val makeBytes(const uint8_t*,size_t,bool=false);Val bytesBuffer(size_t need=MAX_PACKET);Val address(const char*,int);Val peerAddress(const uint8_t*,uint16_t);
   Val index(Val,int);int length(const Val&);bool payload(const Val&,const uint8_t*&,size_t&);
   int allocNet(NetMode);int netSlot(uint32_t);uint32_t handle(int);void closeNet(int);void closeAll();
   int readNetRaw(int,uint8_t*,size_t);int readNet(int,uint8_t*,size_t);int httpByte(int);bool sendAll(int,const uint8_t*,size_t);bool httpLine(int,char*,size_t,size_t&);
@@ -153,7 +195,15 @@ private:
   bool color(const Val*,int n,uint8_t out[3]);
   bool syncClock();uint32_t clockNow();
   int8_t irqHandlers[2]={-1,-1};bool inIRQ=false;void clearIRQ();void dispatchIRQ();
-  struct Line {uint16_t offset,stop; uint8_t indent; uint8_t num;};
+  // 2048-byte source, 191-byte lines. Four bytes contain both offsets,
+  // indentation and terminator kind; physical line numbers remain separate.
+  struct Line {
+    uint32_t bits;
+    uint16_t offset() const{return bits&0x7ffu;}
+    uint16_t stop() const{return ((bits>>11)&0x7ffu)|((bits>>16)&0xc000u);}
+    uint8_t indent() const{return (bits>>22)&255u;}
+  };
+  static_assert(SOURCE==2048 && MAXLINE<=256,"packed line range");
   struct Func { uint16_t name,args[4]; uint8_t argc; uint8_t first,end,owner; };
   enum Flow {NORMAL,BREAK,CONTINUE,RETURN,FAILED};
   struct Result { Flow flow; Val value; };
@@ -161,11 +211,11 @@ private:
   UnoIO& io;
   Val globals[24]; uint16_t globalNames[24]; uint8_t globalCount;
   Frame frames[3]; uint8_t frameCount;
-  Line lines[MAXLINES]; char* sourceBase=nullptr; int lineCount;
+  Line lines[MAXLINES]; uint8_t lineNumbers[MAXLINES], blockStops[MAXLINES]; char* sourceBase=nullptr; int lineCount;
   Func funcs[6]; uint8_t funcCount; uint32_t runGeneration=0;
   struct ClassDef {uint16_t name; uint8_t base;};
   ClassDef classes[3];uint8_t classCount=0;
-  char strings[1792]; uint16_t used;
+  char strings[1792]; uint16_t used,stringPeak=0;
   uint16_t stringCache[16]; void clearStringCache();
   enum ErrKind:uint8_t {E_RUNTIME,E_VALUE,E_TYPE,E_INDEX,E_KEY,E_NAME,E_ZERO,E_OVERFLOW,E_IO,E_INTERRUPT,E_ANY};
   const char* err; int errLine, currentLine, exprDepth, blockDepth;ErrKind errKind=E_RUNTIME;
@@ -180,6 +230,7 @@ private:
   void webClient(int);
   bool webReply(int,int,const char*,const uint8_t*,size_t);
   static Val val(Type t=NONE,double n=0);
+  static Val intVal(int32_t x,Type t=INT){Val v;v.t=t;v.setInt(x);return v;}
   static double decimal(const char*);
   static double powerNumber(double,double);
   bool fail(const char*);

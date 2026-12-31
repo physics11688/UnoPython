@@ -17,7 +17,7 @@ static void saveProgram(){
 }
 static bool runSource(char* source,bool interactive){bool ok=vm.execute(source,interactive);if(!ok){Serial.print("Error at line ");Serial.print(vm.errorLine());Serial.print(": ");Serial.println(vm.error());}if(hw.stopped)vm.stopOutputs();if(!interactive)Serial.println(ok?"[OK]":"[ERROR]");return ok;}
 static void prompt(){Serial.print(paste?"... ":">>> ");}
-static void help(){Serial.println("UnoPython 0.12 | :paste :end :store :run :save :load :erase :reset :list :help");Serial.println("Paste: :end or Ctrl+D runs, :store keeps without running; Ctrl+C stops.");Serial.println("Saved main.py runs at boot unless serial input is received during the 2 s startup window.");}
+static void help(){Serial.println("UnoPython 0.12 | :paste :end :store :run :save :load :erase :reset :list :mem :help");Serial.println("Paste: :end or Ctrl+D runs, :store keeps without running; Ctrl+C stops.");Serial.println("Saved main.py runs at boot unless serial input is received during the 2 s startup window.");}
 // Optional eight-hex-digit transaction ID gives the PC uploader an unambiguous
 // completion marker, even when the student's program prints REPL-like text.
 static bool pasteCommand(const char* name,const char*& token){
@@ -42,6 +42,7 @@ static void lineReceived(){input[inputLen]=0;if(overflow){Serial.println("Line t
   else if(!strcmp(input,":erase"))Serial.println(store.erase()?"Saved program disabled (not securely wiped)":"Erase failed");
   else if(!strcmp(input,":list")){Serial.print(program);if(!programLen)Serial.println("No program");}
   else if(!strcmp(input,":reset")){vm.reset();Serial.println("VM variables, sockets, servos and BLE cleared; other pins and Wi-Fi unchanged");}
+  else if(!strcmp(input,":mem"))vm.reportMemory();
   else if(!strcmp(input,":help"))help();else Serial.println("Unknown command; :help");
 }else if(inputLen)runSource(input,true);inputLen=0;overflow=false;prompt();}
 void setup(){Serial.begin(115200);analogReadResolution(14);analogWriteResolution(8);uint32_t start=millis();while(!Serial&&(uint32_t)(millis()-start)<500)delay(1);Serial.println("\nUnoPython 0.12 - UNO R4 WiFi");help();bool skip=false;start=millis();while((uint32_t)(millis()-start)<2000){if(Serial.available()){while(Serial.available())Serial.read();skip=true;break;}delay(5);}if(loadProgram()){if(skip)Serial.println("Autorun skipped; :run or :erase");else runSource(program,false);}prompt();}

@@ -4,18 +4,18 @@
 UnoVM::Val UnoVM::slice(const Val& seq,const Val& first,const Val& last,const Val& stride){
  if(seq.t!=LIST&&seq.t!=STR&&seq.t!=BYTES)return failed("slice requires list, str or bytes");
  if((first.t!=NONE&&!whole(first))||(last.t!=NONE&&!whole(last))||(stride.t!=NONE&&!whole(stride)))return failed("slice indices must be integers or None");
- int64_t step=stride.t==NONE?1:(int64_t)stride.n;if(!step)return failed("slice step cannot be zero");
+ int64_t step=stride.t==NONE?1:(int64_t)stride.number();if(!step)return failed("slice step cannot be zero");
  const int n=length(seq);
  auto bound=[&](const Val& v,bool start)->int64_t{
   if(v.t==NONE)return step>0?(start?0:n):(start?n-1:-1);
-  int64_t i=(int64_t)v.n;if(i<0)i+=n;
+  int64_t i=(int64_t)v.number();if(i<0)i+=n;
   int64_t lo=step>0?0:-1,hi=step>0?n:n-1;
   return i<lo?lo:i>hi?hi:i;
  };
  int64_t a=bound(first,true),b=bound(last,false);
  auto keep=[&](int64_t i){return step>0?i<b:i>b;};
  if(seq.t==LIST){Val out=newCollection(LIST);if(err)return val();for(int64_t i=a;keep(i);i+=step){if(!addItem(out,iterationItem(seq,(int)i),val()))return val();}return out;}
- if(seq.t==BYTES){size_t count=0;for(int64_t i=a;keep(i);i+=step)++count;Val out=bytesBuffer(count);if(err)return val();for(int64_t i=a;keep(i);i+=step)out.bytes->data[out.bytes->len++]=seq.bytes->data[i];return out;}
+ if(seq.t==BYTES){size_t count=0;for(int64_t i=a;keep(i);i+=step)++count;Val out=bytesBuffer(count);if(err)return val();for(int64_t i=a;keep(i);i+=step)byteData(*out.bytes())[out.bytes()->len++]=byteData(*seq.bytes())[i];return out;}
  // A single string never exceeds MAX_PACKET bytes (literal, concatenation, decode).
  char tmp[MAX_PACKET+1];size_t used=0;const char* src=cstr(seq);
  for(int64_t i=a;keep(i);i+=step){if(used==MAX_PACKET)return failed("slice too large");tmp[used++]=src[i];}
@@ -47,7 +47,7 @@ UnoVM::Val UnoVM::Parser::comprehension(bool dict,bool e){
   range=true;Val args[3];int n=0;
   do{if(n==3)return m.failed("range expects 1..3 arguments");args[n++]=expr(e);}while(!m.err&&symbol(p,","));
   if(m.err||!symbol(p,")"))return m.failed("expected ) after range");
-  if(e){for(int i=0;i<n;i++)if(!m.whole(args[i]))return m.failed("range expects integers");start=n==1?0:(int64_t)args[0].n;stop=(int64_t)args[n==1?0:1].n;step=n==3?(int64_t)args[2].n:1;if(!step)return m.failed("range step cannot be zero");}
+  if(e){for(int i=0;i<n;i++)if(!m.whole(args[i]))return m.failed("range expects integers");start=n==1?0:(int64_t)args[0].number();stop=(int64_t)args[n==1?0:1].number();step=n==3?(int64_t)args[2].number():1;if(!step)return m.failed("range step cannot be zero");}
  }else{
   p=saved;iterable=expr(e);
   if(e&&!m.err){stop=m.length(iterable);if(stop<0)return m.failed("comprehension expects iterable");}
@@ -66,7 +66,7 @@ UnoVM::Val UnoVM::Parser::comprehension(bool dict,bool e){
  for(int64_t i=start;!m.err&&(step>0?i<stop:i>stop);i+=step){
   if(m.io.interrupted()){m.fail("KeyboardInterrupt");break;}
   if(!range&&iterable.t==DICT&&m.length(iterable)!=stop){m.fail("dictionary changed size during iteration");break;}
-  Val item=range?val(INT,(double)i):(iterable.t==LIST||iterable.t==DICT)?m.iterationItem(iterable,(int)i):m.index(iterable,(int)i);
+  Val item=range?intVal((int32_t)i):(iterable.t==LIST||iterable.t==DICT)?m.iterationItem(iterable,(int)i):m.index(iterable,(int)i);
   if(m.err||!m.set(name,item))break;
   if(filter){Parser cond(m,filter);Val choice=cond.expr();if(m.err)break;if(!m.truth(choice))continue;}
   Parser exprOut(m,output);Val result=exprOut.expr();if(m.err)break;
@@ -109,8 +109,8 @@ UnoVM::Result UnoVM::tryStatement(int& i,int last,int indent,const char* p){
  const int head=i-1,bodyEnd=blockEnd(i,indent);
  if(!colon(p)||bodyEnd==i||bodyEnd>last)return failure("expected try: and indented block");
  int pos=bodyEnd,elsePos=-1,finallyPos=-1,handlers=0;bool bare=false;
- while(pos<last&&lines[pos].indent==indent){
-  const char* q=sourceBase+lines[pos].offset;int next=blockEnd(pos+1,indent);
+ while(pos<last&&lines[pos].indent()==indent){
+  const char* q=sourceBase+lines[pos].offset();int next=blockEnd(pos+1,indent);
   if(word(q,"except")){
    if(bare||elsePos>=0||finallyPos>=0)return failure("invalid except clause order");
    if(symbol(q,":")){bare=true;if(!end(q))return failure("unexpected text after except");}
@@ -126,26 +126,26 @@ UnoVM::Result UnoVM::tryStatement(int& i,int last,int indent,const char* p){
  }
  if(!handlers&&finallyPos<0)return failure("try requires except or finally");
  i=pos;
- Result result=run(head+1,bodyEnd,lines[head+1].indent,false);
+ Result result=run(head+1,bodyEnd,lines[head+1].indent(),false);
  if(err&&errKind!=E_INTERRUPT){
   for(int j=bodyEnd;j<pos&&handlers;j=blockEnd(j+1,indent),handlers--){
-   const char* q=sourceBase+lines[j].offset;word(q,"except");
+   const char* q=sourceBase+lines[j].offset();word(q,"except");
    int kind=E_ANY;char alias[24]={};
    if(!symbol(q,":")){char name[24];identifier(q,name,sizeof name);kind=exceptionKind(name);if(word(q,"as"))identifier(q,alias,sizeof alias);}
    if(kind==E_ANY||kind==errKind){
-    const char* message=err;err=nullptr;errLine=0;currentLine=lines[j].num;
+    const char* message=err;err=nullptr;errLine=0;currentLine=lineNumbers[j];
     if(*alias){Val v=str(message);if(err||!set(alias,v)){result=failure();break;}}
-    int end=blockEnd(j+1,indent);result=run(j+1,end,lines[j+1].indent,false);break;
+    int end=blockEnd(j+1,indent);result=run(j+1,end,lines[j+1].indent(),false);break;
    }
   }
  }else if(!err&&result.flow==NORMAL&&elsePos>=0){
-  int end=blockEnd(elsePos+1,indent);result=run(elsePos+1,end,lines[elsePos+1].indent,false);
+  int end=blockEnd(elsePos+1,indent);result=run(elsePos+1,end,lines[elsePos+1].indent(),false);
  }
  // Do not swallow Ctrl+C, including bare except/finally. Other errors and
  // return/break/continue run finally, preserving their flow unless overridden.
  if(finallyPos>=0&&(!err||errKind!=E_INTERRUPT)){
   const char* prior=err;int line=errLine;ErrKind kind=errKind;err=nullptr;errLine=0;
-  int end=blockEnd(finallyPos+1,indent);Result cleanup=run(finallyPos+1,end,lines[finallyPos+1].indent,false);
+  int end=blockEnd(finallyPos+1,indent);Result cleanup=run(finallyPos+1,end,lines[finallyPos+1].indent(),false);
   if(err||cleanup.flow!=NORMAL)return cleanup;
   err=prior;errLine=line;errKind=kind;
  }

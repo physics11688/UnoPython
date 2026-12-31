@@ -15,12 +15,12 @@ int UnoVM::module(const char* n){
 void UnoVM::compactBytes(){
  ByteBlock* live[BYTE_SLOTS];int n=0;
  for(auto& b:bytePool)if(b.refs){
-  int i=n++;while(i&&live[i-1]->data>b.data){live[i]=live[i-1];--i;}live[i]=&b;
+  int i=n++;while(i&&live[i-1]->offset>b.offset){live[i]=live[i-1];--i;}live[i]=&b;
  }
  uint16_t dest=0;
  for(int i=0;i<n;i++){ByteBlock& b=*live[i];uint8_t* p=byteArena+dest;
-  if(b.len&&b.data!=p)memmove(p,b.data,b.len);
-  b.data=p;dest+=b.len;
+  if(b.len&&b.offset!=dest)memmove(p,byteData(b),b.len);
+  b.offset=dest;dest+=b.len;
  }
  byteHigh=dest;
 }
@@ -29,24 +29,29 @@ UnoVM::Val UnoVM::bytesBuffer(size_t need){
  for(int attempt=0;attempt<2;attempt++){
   if(need<=BYTE_ARENA-byteHigh){
    for(auto& b:bytePool)if(!b.refs){
-    b.data=byteArena+byteHigh;byteHigh+=(uint16_t)need;
-    b.refs=1;b.len=0;b.port=0;Val v;v.t=BYTES;v.bytes=&b;return v;
+    b.offset=byteHigh;byteHigh+=(uint16_t)need;if(byteHigh>bytePeak)bytePeak=byteHigh;
+    b.refs=1;b.len=0;b.port=0;b.literal=false;Val v;v.t=BYTES;v.setBytes(&b);return v;
    }
   }
   if(!attempt){collect();compactBytes();}
  }
  return failed("bytes pool full");
 }
-UnoVM::Val UnoVM::makeBytes(const uint8_t* p,size_t n){
+UnoVM::Val UnoVM::makeBytes(const uint8_t* p,size_t n,bool literal){
  if(n>MAX_PACKET)return failed("bytes limit 512");
+ // A bytes literal is immutable. Reuse a live literal of identical contents,
+ // never a mutable buffer such as NeoPixel or a transport receive buffer.
+ if(literal)for(auto& b:bytePool)if(b.refs&&b.literal&&b.len==n&&!memcmp(byteData(b),p,n)){
+  ++b.refs;Val v;v.t=BYTES;v.setBytes(&b);return v;
+ }
  // Current callers pass a string or stack buffer, never a raw arena pointer.
- Val v=bytesBuffer(n);if(v.t==BYTES){if(n)memcpy(v.bytes->data,p,n);v.bytes->len=n;}return v;
+ Val v=bytesBuffer(n);if(v.t==BYTES){if(n)memcpy(byteData(*v.bytes()),p,n);v.bytes()->len=n;v.bytes()->literal=literal;}return v;
 }
 UnoVM::Val UnoVM::address(const char* host,int port){Val v=val(ADDR);v.s[0]=str(host).s[0];v.s[1]=port;return v;}
 UnoVM::Val UnoVM::peerAddress(const uint8_t* ip,uint16_t port){char b[16];snprintf(b,sizeof b,"%u.%u.%u.%u",(unsigned)ip[0],(unsigned)ip[1],(unsigned)ip[2],(unsigned)ip[3]);return address(b,port);}
-int UnoVM::length(const Val& v){switch(v.t){case LIST:case DICT:return v.col->len;case STR:return strlen(cstr(v));case BYTES:return v.bytes->len;case STRIP:return v.bytes->len/3;case IPTUP:return 4;case ADDR:case ACCEPTED:case DGRAM:return 2;default:return -1;}}
-UnoVM::Val UnoVM::index(Val v,int i){int n=length(v);if(i<0)i+=n;if(i<0||i>=n)return failed("index out of range or not indexable");if(v.t==BYTES)return val(INT,v.bytes->data[i]);if(v.t==STR){char b[2]={cstr(v)[i],0};return str(b);}if(v.t==ADDR&&i==1)return val(INT,v.s[1]);if(v.t==ADDR||v.t==IPTUP){Val r=val(STR);r.s[0]=v.s[i];return r;}if(v.t==ACCEPTED){if(!i){Val r=val(SOCK);r.tag=v.tag;return r;}Val r=val(ADDR);r.s[0]=v.s[0];r.s[1]=v.s[1];return r;}if(v.t==DGRAM){if(!i){v.t=BYTES;return v;}return peerAddress(v.bytes->ip,v.bytes->port);}return val();}
-bool UnoVM::payload(const Val& v,const uint8_t*& p,size_t& n){if(v.t==BYTES){p=v.bytes->data;n=v.bytes->len;return true;}if(v.t==STR){p=(const uint8_t*)cstr(v);n=strlen(cstr(v));return true;}return fail("expected bytes or str");}
+int UnoVM::length(const Val& v){switch(v.t){case LIST:case DICT:return v.col()->len;case STR:return strlen(cstr(v));case BYTES:return v.bytes()->len;case STRIP:return v.bytes()->len/3;case IPTUP:return 4;case ADDR:case ACCEPTED:case DGRAM:return 2;default:return -1;}}
+UnoVM::Val UnoVM::index(Val v,int i){int n=length(v);if(i<0)i+=n;if(i<0||i>=n)return failed("index out of range or not indexable");if(v.t==BYTES)return val(INT,byteData(*v.bytes())[i]);if(v.t==STR){char b[2]={cstr(v)[i],0};return str(b);}if(v.t==ADDR&&i==1)return val(INT,v.s[1]);if(v.t==ADDR||v.t==IPTUP){Val r=val(STR);r.s[0]=v.s[i];return r;}if(v.t==ACCEPTED){if(!i){Val r=val(SOCK);r.setTag(v.tag());return r;}Val r=val(ADDR);r.s[0]=v.s[0];r.s[1]=v.s[1];return r;}if(v.t==DGRAM){if(!i){v.t=BYTES;return v;}return peerAddress(v.bytes()->ip,v.bytes()->port);}return val();}
+bool UnoVM::payload(const Val& v,const uint8_t*& p,size_t& n){if(v.t==BYTES){p=byteData(*v.bytes());n=v.bytes()->len;return true;}if(v.t==STR){p=(const uint8_t*)cstr(v);n=strlen(cstr(v));return true;}return fail("expected bytes or str");}
 int UnoVM::allocNet(NetMode mode){for(int i=0;i<NET_SLOTS;i++)if(nets[i].mode==FREE){nets[i]=NetState();if(++nextHandle==0)++nextHandle;nets[i].generation=nextHandle;nets[i].mode=mode;return i;}fail("socket table full (4 sockets)");return -1;}
 uint32_t UnoVM::handle(int i){return nets[i].generation;}
 int UnoVM::netSlot(uint32_t h){for(int i=0;i<NET_SLOTS;i++)if(nets[i].mode!=FREE&&nets[i].generation==h)return i;fail("socket is closed");return -1;}
@@ -83,16 +88,16 @@ bool UnoVM::sendAll(int k,const uint8_t* p,size_t n){uint32_t start=io.ticks();w
 static bool safeHost(const char* s){size_t n=strlen(s);if(!n||n>127)return false;for(;*s;s++)if(!isalnum((unsigned char)*s)&&*s!='.'&&*s!='-')return false;return true;}
 UnoVM::Val UnoVM::netCall(int id,Val f,Val* a,int n){
  if(id==H_GET||id==H_POST)return httpRequest(id==H_POST,a,n);
- if(id==S_C){if(n>2||(n>=1&&(!whole(a[0])||a[0].n!=2))||(n==2&&(!whole(a[1])||(a[1].n!=1&&a[1].n!=2))))return failed("socket supports AF_INET, SOCK_STREAM or SOCK_DGRAM");int k=allocNet(n==2&&a[1].n==2?UDP_NEW:TCP_NEW);if(k<0)return val();Val r=val(SOCK);r.tag=handle(k);return r;}
- int k=netSlot(f.tag);if(k<0)return val();NetState& s=nets[k];
+ if(id==S_C){if(n>2||(n>=1&&(!whole(a[0])||a[0].number()!=2))||(n==2&&(!whole(a[1])||(a[1].number()!=1&&a[1].number()!=2))))return failed("socket supports AF_INET, SOCK_STREAM or SOCK_DGRAM");int k=allocNet(n==2&&a[1].number()==2?UDP_NEW:TCP_NEW);if(k<0)return val();Val r=val(SOCK);r.setTag(handle(k));return r;}
+ int k=netSlot(f.tag());if(k<0)return val();NetState& s=nets[k];
  if((id==S_CLOSE||id==H_CLOSE)&&n==0){closeNet(k);return val();}
- if(id==S_TIMEOUT&&n==1&&numeric(a[0])&&a[0].n>=0&&a[0].n<=60){s.timeout=(uint32_t)(a[0].n*1000);return val();}
+ if(id==S_TIMEOUT&&n==1&&numeric(a[0])&&a[0].number()>=0&&a[0].number()<=60){s.timeout=(uint32_t)(a[0].number()*1000);return val();}
  if(id==S_CONNECT&&n==1&&a[0].t==ADDR&&s.mode==TCP_NEW){const char* host=strings+a[0].s[0];if(!safeHost(host)||!a[0].s[1])return failed("invalid remote address");if(!io.wifiReady()||!io.netConnect(k,host,a[0].s[1])){closeNet(k);return failed("TCP connect failed");}s.mode=TCP_STREAM;return val();}
  if(id==S_BIND&&n==1&&a[0].t==ADDR&&(s.mode==TCP_NEW||s.mode==UDP_NEW)){const char* host=strings+a[0].s[0];if((*host&&strcmp(host,"0.0.0.0"))||!a[0].s[1])return failed("bind requires wildcard address and nonzero port");s.port=a[0].s[1];if(s.mode==UDP_NEW){if(!io.wifiReady()||!io.netBindUDP(k,s.port)){closeNet(k);return failed("UDP bind failed");}s.mode=UDP_BOUND;}else s.mode=TCP_BOUND;return val();}
- if(id==S_LISTEN&&(n==0||(n==1&&whole(a[0])&&a[0].n>=0))&&s.mode==TCP_BOUND){if(!io.wifiReady()||!io.netListen(k,s.port)){closeNet(k);return failed("TCP listen failed");}s.mode=TCP_LISTEN;return val();}
- if(id==S_ACCEPT&&n==0&&s.mode==TCP_LISTEN){int c=allocNet(TCP_STREAM);if(c<0)return val();uint8_t ip[4]={};uint16_t port=0;uint32_t start=io.ticks();while(!err){if(io.interrupted()){fail("KeyboardInterrupt");break;}int r=io.netAccept(k,c,ip,port);if(r==1){Val addr=peerAddress(ip,port);if(err)break;Val out=val(ACCEPTED);out.tag=handle(c);out.s[0]=addr.s[0];out.s[1]=addr.s[1];return out;}if(r!=-2){fail("accept failed");break;}if((uint32_t)(io.ticks()-start)>=s.timeout){fail("socket timeout");break;}io.pause(1);}closeNet(c);return val();}
+ if(id==S_LISTEN&&(n==0||(n==1&&whole(a[0])&&a[0].number()>=0))&&s.mode==TCP_BOUND){if(!io.wifiReady()||!io.netListen(k,s.port)){closeNet(k);return failed("TCP listen failed");}s.mode=TCP_LISTEN;return val();}
+ if(id==S_ACCEPT&&n==0&&s.mode==TCP_LISTEN){int c=allocNet(TCP_STREAM);if(c<0)return val();uint8_t ip[4]={};uint16_t port=0;uint32_t start=io.ticks();while(!err){if(io.interrupted()){fail("KeyboardInterrupt");break;}int r=io.netAccept(k,c,ip,port);if(r==1){Val addr=peerAddress(ip,port);if(err)break;Val out=val(ACCEPTED);out.setTag(handle(c));out.s[0]=addr.s[0];out.s[1]=addr.s[1];return out;}if(r!=-2){fail("accept failed");break;}if((uint32_t)(io.ticks()-start)>=s.timeout){fail("socket timeout");break;}io.pause(1);}closeNet(c);return val();}
  if((id==S_SEND||id==S_SENDALL)&&n==1&&s.mode==TCP_STREAM){const uint8_t* p;size_t len;if(!payload(a[0],p,len))return val();if(id==S_SENDALL){sendAll(k,p,len);return val();}if(!len)return val(INT,0);int r=io.netSend(k,p,len);if(r<=0||(size_t)r>len)return failed("socket write failed");return val(INT,r);}
- if((id==S_RECV||id==S_RECVFROM||id==H_READ)&&n==1&&whole(a[0])&&a[0].n>=0&&a[0].n<=MAX_PACKET){size_t len=(size_t)a[0].n;if(id==H_READ&&s.mode==HTTP_STREAM)return httpRead(k,len);if(id==S_RECV&&s.mode==TCP_STREAM){Val v=bytesBuffer(len);if(v.t!=BYTES)return val();int r=readNet(k,v.bytes->data,len);if(r<0)return val();v.bytes->len=r;return v;}if(id==S_RECVFROM&&s.mode==UDP_BOUND&&len){Val v=bytesBuffer(len);if(v.t!=BYTES)return val();uint32_t start=io.ticks();while(!err){if(io.interrupted()){fail("KeyboardInterrupt");break;}int r=io.netRecvFrom(k,v.bytes->data,len,v.bytes->ip,v.bytes->port);if(r>=0&&(size_t)r<=len){v.bytes->len=r;v.t=DGRAM;return v;}if(r!=-2){fail("UDP receive failed");break;}if((uint32_t)(io.ticks()-start)>=s.timeout){fail("socket timeout");break;}io.pause(1);}return val();}}
+ if((id==S_RECV||id==S_RECVFROM||id==H_READ)&&n==1&&whole(a[0])&&a[0].number()>=0&&a[0].number()<=MAX_PACKET){size_t len=(size_t)a[0].number();if(id==H_READ&&s.mode==HTTP_STREAM)return httpRead(k,len);if(id==S_RECV&&s.mode==TCP_STREAM){Val v=bytesBuffer(len);if(v.t!=BYTES)return val();int r=readNet(k,byteData(*v.bytes()),len);if(r<0)return val();v.bytes()->len=r;return v;}if(id==S_RECVFROM&&s.mode==UDP_BOUND&&len){Val v=bytesBuffer(len);if(v.t!=BYTES)return val();uint32_t start=io.ticks();while(!err){if(io.interrupted()){fail("KeyboardInterrupt");break;}int r=io.netRecvFrom(k,byteData(*v.bytes()),len,v.bytes()->ip,v.bytes()->port);if(r>=0&&(size_t)r<=len){v.bytes()->len=r;v.t=DGRAM;return v;}if(r!=-2){fail("UDP receive failed");break;}if((uint32_t)(io.ticks()-start)>=s.timeout){fail("socket timeout");break;}io.pause(1);}return val();}}
  if(id==S_SENDTO&&n==2&&a[1].t==ADDR&&(s.mode==UDP_NEW||s.mode==UDP_BOUND)){const uint8_t* p;size_t len;if(!payload(a[0],p,len))return val();const char* host=strings+a[1].s[0];if(!safeHost(host)||!a[1].s[1]||len>MAX_PACKET)return failed("invalid UDP destination or payload");if(s.mode==UDP_NEW){if(!io.wifiReady()||!io.netBindUDP(k,0)){closeNet(k);return failed("UDP auto-bind failed; bind a local port explicitly");}s.mode=UDP_BOUND;}int r=io.netSendTo(k,host,a[1].s[1],p,len);if(r<0||(size_t)r!=len)return failed("UDP send failed");return val(INT,r);}
  return failed("invalid socket state, arguments or read size (0..512)");
 }
@@ -111,10 +116,10 @@ UnoVM::Val UnoVM::httpRequest(bool post,Val* a,int n){
   if(equalCI(header,"Transfer-Encoding")){if(s.chunked||!equalCI(colon,"chunked")){fail("unsupported HTTP transfer encoding");return abort();}s.chunked=true;}
   if(equalCI(header,"Content-Encoding")&&!equalCI(colon,"identity")){fail("compressed HTTP body unsupported");return abort();}
  }
- if(s.sized&&s.chunked){fail("ambiguous HTTP body framing");return abort();}if(s.status==204||s.status==304||(s.sized&&!s.remaining))s.done=true;Val r=val(RESPONSE);r.tag=handle(k);return r;
+ if(s.sized&&s.chunked){fail("ambiguous HTTP body framing");return abort();}if(s.status==204||s.status==304||(s.sized&&!s.remaining))s.done=true;Val r=val(RESPONSE);r.setTag(handle(k));return r;
 }
 UnoVM::Val UnoVM::httpRead(int k,size_t len){NetState& s=nets[k];Val v=bytesBuffer(len);if(v.t!=BYTES)return val();auto abort=[&]()->Val{closeNet(k);return val();};if(s.done||!len)return v;
  if(s.chunked){if(!s.chunk){size_t budget=8192;char b[128];if(s.chunkCRLF){if(!httpLine(k,b,sizeof b,budget)||*b){fail("invalid HTTP chunk terminator");return abort();}s.chunkCRLF=false;}if(!httpLine(k,b,sizeof b,budget))return abort();char* ext=strchr(b,';');if(ext)*ext=0;if(!parseNum(b,16,s.chunk)){fail("invalid HTTP chunk length");return abort();}if(!s.chunk){do{if(!httpLine(k,b,sizeof b,budget))return abort();}while(*b);s.done=true;return v;}}if(len>s.chunk)len=s.chunk;}
  else if(s.sized&&len>s.remaining)len=s.remaining;
- int r=readNet(k,v.bytes->data,len);if(r<0)return abort();if(!r){if(s.chunked||(s.sized&&s.remaining)){fail("truncated HTTP body");return abort();}s.done=true;return v;}v.bytes->len=r;if(s.chunked){s.chunk-=r;if(!s.chunk)s.chunkCRLF=true;}else if(s.sized){s.remaining-=r;if(!s.remaining)s.done=true;}return v;
+ int r=readNet(k,byteData(*v.bytes()),len);if(r<0)return abort();if(!r){if(s.chunked||(s.sized&&s.remaining)){fail("truncated HTTP body");return abort();}s.done=true;return v;}v.bytes()->len=r;if(s.chunked){s.chunk-=r;if(!s.chunk)s.chunkCRLF=true;}else if(s.sized){s.remaining-=r;if(!s.remaining)s.done=true;}return v;
 }

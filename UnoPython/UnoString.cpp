@@ -54,10 +54,10 @@ void UnoVM::compactStrings(Val* root){
 UnoVM::Val UnoVM::scalarString(Val v){
   if(v.t==STR)return v;
   if(v.t==NONE)return str("None");
-  if(v.t==BOOL)return str(v.n?"True":"False");
+  if(v.t==BOOL)return str(v.number()?"True":"False");
   char b[40];
   if(v.t==INT){
-    int32_t value=(int32_t)v.n;
+    int32_t value;if(whole(v))value=v.integer();else return failed("integer overflow");
     uint32_t mag=value<0?0u-(uint32_t)value:(uint32_t)value;
     char* q=b+sizeof b;*--q=0;
     do{*--q=(char)('0'+mag%10);mag/=10;}while(mag);
@@ -65,16 +65,16 @@ UnoVM::Val UnoVM::scalarString(Val v){
     return str(q);
   }
   if(v.t!=FLOAT)return failed("str expects a scalar value");
-  if(!isfinite(v.n))return failed("nonfinite float");
-  if(v.n==0)return str(signbit(v.n)?"-0.0":"0.0");
-  double x=fabs(v.n);int exponent=0;
+  if(!isfinite(v.number()))return failed("nonfinite float");
+  if(v.number()==0)return str(signbit(v.number())?"-0.0":"0.0");
+  double x=fabs(v.number());int exponent=0;
   while(x>=10){x/=10;exponent++;}
   while(x<1){x*=10;exponent--;}
   uint32_t mantissa=(uint32_t)floor(x*1000000+0.5);
   if(mantissa>=10000000){mantissa/=10;exponent++;}
   char digits[8];snprintf(digits,sizeof digits,"%07lu",(unsigned long)mantissa);
   int n=7;while(n>1&&digits[n-1]=='0')n--;
-  char* p=b;if(signbit(v.n))*p++='-';
+  char* p=b;if(signbit(v.number()))*p++='-';
   if(exponent>=7||exponent<-4){
     *p++=digits[0];if(n>1){*p++='.';memcpy(p,digits+1,n-1);p+=n-1;}
     snprintf(p,sizeof(b)-(p-b),"e%+03d",exponent);

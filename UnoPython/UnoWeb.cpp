@@ -8,10 +8,10 @@ static bool routePath(const char* p){if(*p!='/'||strlen(p)>95)return false;for(;
 static bool ci(const char* a,const char* b){while(*a&&*b){if(tolower((unsigned char)*a++)!=tolower((unsigned char)*b++))return false;}return !*a&&!*b;}
 UnoVM::Val UnoVM::webCall(int id,Val f,Val* a,int n){
  if(frameCount||webRunning)return failed("webserver setup/run must be at top level");
- if(id==WEB_C){if(n>1||(n==1&&(!whole(a[0])||a[0].n<1||a[0].n>65535)))return failed("Server(port) requires port 1..65535");if(webId)return failed("only one webserver per program");if(++nextHandle==0)++nextHandle;webId=nextHandle;webPort=n?(uint16_t)a[0].n:80;routeCount=0;Val r=val(WEB);r.tag=webId;return r;}
- if(!webId||f.tag!=webId)return failed("webserver must be created in this program run");
- if(id==WEB_ROUTE){if((n!=2&&n!=3)||a[0].t!=STR||!routePath(cstr(a[0]))||a[1].t!=NATIVE||a[1].n<100||a[1].n>=100+funcCount||a[1].tag!=runGeneration||funcs[(int)a[1].n-100].argc!=0||(n==3&&(a[2].t!=STR||(strcmp(cstr(a[2]),"GET")&&strcmp(cstr(a[2]),"POST")))))return failed("route('/path', zero_argument_function, 'GET' or 'POST') expected");
-  bool post=n==3&&!strcmp(cstr(a[2]),"POST");for(int i=0;i<routeCount;i++)if(routes[i].post==post&&!strcmp(strings+routes[i].path,cstr(a[0])))return failed("duplicate web route");if(routeCount==6)return failed("maximum 6 web routes");routes[routeCount++]={a[0].s[0],(uint8_t)(a[1].n-100),post};return val();}
+ if(id==WEB_C){if(n>1||(n==1&&(!whole(a[0])||a[0].number()<1||a[0].number()>65535)))return failed("Server(port) requires port 1..65535");if(webId)return failed("only one webserver per program");if(++nextHandle==0)++nextHandle;webId=nextHandle;webPort=n?(uint16_t)a[0].number():80;routeCount=0;Val r=val(WEB);r.setTag(webId);return r;}
+ if(!webId||f.tag()!=webId)return failed("webserver must be created in this program run");
+ if(id==WEB_ROUTE){if((n!=2&&n!=3)||a[0].t!=STR||!routePath(cstr(a[0]))||a[1].t!=NATIVE||a[1].number()<100||a[1].number()>=100+funcCount||a[1].tag()!=runGeneration||funcs[(int)a[1].number()-100].argc!=0||(n==3&&(a[2].t!=STR||(strcmp(cstr(a[2]),"GET")&&strcmp(cstr(a[2]),"POST")))))return failed("route('/path', zero_argument_function, 'GET' or 'POST') expected");
+  bool post=n==3&&!strcmp(cstr(a[2]),"POST");for(int i=0;i<routeCount;i++)if(routes[i].post==post&&!strcmp(strings+routes[i].path,cstr(a[0])))return failed("duplicate web route");if(routeCount==6)return failed("maximum 6 web routes");routes[routeCount++]={a[0].s[0],(uint8_t)(a[1].number()-100),post};return val();}
  if((id==WEB_RUN||id==WEB_ONCE)&&n==0){webServe(webPort,id==WEB_ONCE);return val();}return failed("invalid webserver arguments");
 }
 bool UnoVM::webServe(int port,bool once){
@@ -49,6 +49,6 @@ void UnoVM::webClient(int k){
  // No request strings are interned, so repeated browser visits do not fill the pool.
  Val body=functionCall(fn,nullptr,0);if(err){if(strcmp(err,"KeyboardInterrupt"))reject(500,"Python handler error; see serial console");return;}
  const uint8_t* data=nullptr;size_t n=0;char number[32];const char* type="text/html; charset=utf-8";
- if(body.t==STR||body.t==BYTES){payload(body,data,n);if(body.t==BYTES)type="application/octet-stream";}else if(body.t==INT||body.t==BOOL){snprintf(number,sizeof number,"%ld",(long)body.n);data=(const uint8_t*)number;n=strlen(number);type="text/plain; charset=utf-8";}else if(body.t==NONE){data=(const uint8_t*)"";}else{fail("web handler must return str, bytes, int, bool or None");reject(500,"Unsupported handler result");return;}
+ if(body.t==STR||body.t==BYTES){payload(body,data,n);if(body.t==BYTES)type="application/octet-stream";}else if(body.t==INT||body.t==BOOL){snprintf(number,sizeof number,"%ld",(long)body.number());data=(const uint8_t*)number;n=strlen(number);type="text/plain; charset=utf-8";}else if(body.t==NONE){data=(const uint8_t*)"";}else{fail("web handler must return str, bytes, int, bool or None");reject(500,"Unsupported handler result");return;}
  webReply(k,200,type,data,n);
 }

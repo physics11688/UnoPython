@@ -20,9 +20,9 @@ static const char glyphs[]=
 bool UnoVM::rest(uint32_t ms){io.pause(ms);return !io.interrupted()||fail("KeyboardInterrupt");}
 int UnoVM::partPin(const Val& v){
   if((v.t!=PIN||v.aux)&&!whole(v)){fail("expected pin number");return -1;}
-  if(v.n<0||v.n>19){fail("pin must be 0..19 (A0..A5 = 14..19)");return -1;}
-  if(servoPinBusy((int)v.n)){fail("pin is in use by Servo");return -1;}
-  return (int)v.n;
+  if(v.number()<0||v.number()>19){fail("pin must be 0..19 (A0..A5 = 14..19)");return -1;}
+  if(servoPinBusy((int)v.number())){fail("pin is in use by Servo");return -1;}
+  return (int)v.number();
 }
 
 // Put a text into the picture with its left edge at x; returns its width.
@@ -84,12 +84,12 @@ bool UnoVM::playNotes(const char* s,int pin,int tempo){
 // Three numbers, or one list of them, into the order the LEDs expect.
 bool UnoVM::color(const Val* a,int n,uint8_t out[3]){
   int cell=CELL_END;
-  if(n==1){if(a->t!=LIST||a->col->len!=3)return false;cell=a->col->head;}
+  if(n==1){if(a->t!=LIST||a->col()->len!=3)return false;cell=a->col()->head;}
   else if(n!=3)return false;
   for(int i=0;i<3;i++){
     const Val& v=n==1?cells[cell]:a[i];
-    if((v.t!=INT&&v.t!=BOOL)||v.n<0||v.n>255)return false;
-    out[i==2?2:1-i]=(uint8_t)v.n;
+    if((v.t!=INT&&v.t!=BOOL)||v.number()<0||v.number()>255)return false;
+    out[i==2?2:1-i]=(uint8_t)v.number();
     if(n==1)cell=links[cell];
   }
   return true;
@@ -126,11 +126,11 @@ uint32_t UnoVM::clockNow(){
 }
 
 UnoVM::Val UnoVM::partCall(int id,Val f,Val* a,int n){
-  auto within=[&](int j,double lo,double hi){return j<n&&whole(a[j])&&a[j].n>=lo&&a[j].n<=hi;};
-  if(id==MX_SHOW&&(n==1||(n==2&&within(1,10,2000)))&&(a[0].t==STR||numeric(a[0]))){showText(a[0],n==2?(int)a[1].n:80);return val();}
+  auto within=[&](int j,double lo,double hi){return j<n&&whole(a[j])&&a[j].number()>=lo&&a[j].number()<=hi;};
+  if(id==MX_SHOW&&(n==1||(n==2&&within(1,10,2000)))&&(a[0].t==STR||numeric(a[0]))){showText(a[0],n==2?(int)a[1].number():80);return val();}
   if(id<=MX_IMAGE){
     if(id==MX_PIXEL&&(n==2||(n==3&&numeric(a[2])))&&within(0,0,11)&&within(1,0,7)){
-      uint16_t& row=picture[(int)a[1].n];const uint16_t led=1U<<(int)a[0].n;
+      uint16_t& row=picture[(int)a[1].number()];const uint16_t led=1U<<(int)a[0].number();
       if(n==2)return val(INT,(row&led)!=0);
       if(truth(a[2]))row|=led;else row&=~led;
     }else if((id==MX_FILL&&n==1&&numeric(a[0]))||(id==MX_CLEAR&&!n)){
@@ -159,26 +159,26 @@ UnoVM::Val UnoVM::partCall(int id,Val f,Val* a,int n){
     if((pin==2||pin==3)&&irqHandlers[pin-2]>=0)return failed("pin is in use by IRQ");
     stopTone();
     tonePin=pin;
-    if(play)playNotes(cstr(a[1]),pin,n==3?(int)a[2].n:120);
-    else if(!io.tone(pin,(int)a[1].n))fail("sound unavailable");
-    else if(n==3)rest((uint32_t)a[2].n);
+    if(play)playNotes(cstr(a[1]),pin,n==3?(int)a[2].number():120);
+    else if(!io.tone(pin,(int)a[1].number()))fail("sound unavailable");
+    else if(n==3)rest((uint32_t)a[2].number());
     else return val(); // sounds until music.stop()
     stopTone();return val();
   }
   if(id==NP_C&&n==2&&within(1,1,150)){
     int pin=partPin(a[0]);if(err)return val();
-    Val v=bytesBuffer((size_t)a[1].n*3);if(err)return val();
-    v.bytes->len=(uint16_t)a[1].n*3;memset(v.bytes->data,0,v.bytes->len);
+    Val v=bytesBuffer((size_t)a[1].number()*3);if(err)return val();
+    v.bytes()->len=(uint16_t)a[1].number()*3;memset(byteData(*v.bytes()),0,v.bytes()->len);
     v.t=STRIP;v.aux=(uint8_t)pin;return v;
   }
   if(id==NP_FILL){
     uint8_t c[3];if(!color(a,n,c))return failed("colour needs (red, green, blue), each 0..255");
-    for(int i=0;i<f.bytes->len;i++)f.bytes->data[i]=c[i%3];
+    for(int i=0;i<f.bytes()->len;i++)byteData(*f.bytes())[i]=c[i%3];
     return val();
   }
   if(id==NP_WRITE&&!n){
-    if(servoPinBusy(f.aux))return failed("pin is in use by Servo");
-    if(!io.strip(f.aux,f.bytes->data,f.bytes->len))return failed("NeoPixel unavailable");
+    if(servoPinBusy(f.aux&31))return failed("pin is in use by Servo");
+    if(!io.strip(f.aux&31,byteData(*f.bytes()),f.bytes()->len))return failed("NeoPixel unavailable");
     return val();
   }
   if((id==SN_DHT11||id==SN_DHT22)&&n==1){
@@ -201,8 +201,8 @@ UnoVM::Val UnoVM::partCall(int id,Val f,Val* a,int n){
     if(!us)return val(); // nothing within about 4 m
     return val(FLOAT,(int)(us*10/58.2+0.5)/10.0);
   }
-  if(id==T_SYNC&&(!n||(n==1&&numeric(a[0])&&a[0].n>=-12&&a[0].n<=14))){
-    if(syncClock())clockOffset=(int32_t)((n?a[0].n:9)*3600);
+  if(id==T_SYNC&&(!n||(n==1&&numeric(a[0])&&a[0].number()>=-12&&a[0].number()<=14))){
+    if(syncClock())clockOffset=(int32_t)((n?a[0].number():9)*3600);
     return val();
   }
   if((id==T_TIME||id==T_LOCAL)&&!n){

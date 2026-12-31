@@ -20,6 +20,8 @@ static void has(const std::string& response,const std::string& expected){
 }
 int main(){
   has(send(":help\n"),"UnoPython 0.12");
+  has(send(":mem\n"),"VM pools (last run; not total RAM)");
+  has(send(":mem\n"),"Collection cells:");
   has(send("from machine import Servo\n"),">>> ");
   has(send("s=Servo(9)\n"),">>> ");
   has(send("\x03"),"KeyboardInterrupt");
