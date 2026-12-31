@@ -14,9 +14,19 @@ struct UnoIO {
   virtual void write(int pin,int value)=0;
   virtual int adc(int pin)=0;
   virtual void pwm(int pin,int duty)=0;
+  virtual void dac(int,int){} // A0, 12-bit
   virtual bool servoAttach(int,int,int,int){return false;}
   virtual void servoPulse(int,int){}
   virtual void servoDetach(int,int){}
+  virtual bool bleSupported() const{return false;}
+  virtual bool bleBegin(){return false;}
+  virtual void bleEnd(){}
+  virtual bool bleAdvertise(const char*){return false;}
+  virtual void bleStopAdvertising(){}
+  virtual bool bleConnected(){return false;}
+  virtual int bleRead(uint8_t*,size_t){return -1;}
+  virtual bool bleWrite(const uint8_t*,size_t){return false;}
+  virtual void blePoll(){}
   virtual bool wifiConnect(const char*,const char*)=0;
   virtual void wifiDisconnect()=0;
   virtual bool wifiConnected()=0;
@@ -60,19 +70,20 @@ public:
   const char* error() const {return err;}
   int errorLine() const {return errLine;}
 private:
-  enum Type:uint8_t {NONE,INT,FLOAT,BOOL,STR,PIN,WLAN,MOD,NATIVE,IPTUP,BYTES,ADDR,SOCK,RESPONSE,ACCEPTED,DGRAM,BUS,WEB,SERVO,LIST,DICT,COLMETHOD};
-  enum Mod {MACHINE=1,TIME,NETWORK,SOCKET,REQUESTS,WEBSERVER,MATH};
+  enum Type:uint8_t {NONE,INT,FLOAT,BOOL,STR,PIN,WLAN,MOD,NATIVE,IPTUP,BYTES,ADDR,SOCK,RESPONSE,ACCEPTED,DGRAM,BUS,WEB,SERVO,LIST,DICT,COLMETHOD,CLASS,INSTANCE,BOUND_METHOD,BLEOBJ};
+  enum Mod {MACHINE=1,TIME,NETWORK,SOCKET,REQUESTS,WEBSERVER,MATH,BLUETOOTH};
   enum Native {PRINT=1, PIN_C, ADC_C, PWM_C, SLEEP, SLEEP_MS,TICKS_MS,WLAN_C,INT_C,FLOAT_C,BOOL_C,ABS_C,LEN_C,
-    P_VALUE,P_ON,P_OFF,P_TOGGLE,P_READ,P_DUTY,W_ACTIVE,W_CONNECT,W_DISCONNECT,W_CONNECTED,W_CONFIG, S_C,S_CONNECT,S_BIND,S_LISTEN,S_ACCEPT,S_SEND,S_SENDALL,S_RECV,S_SENDTO,S_RECVFROM,S_CLOSE,S_TIMEOUT,H_GET,H_POST,H_READ,H_CLOSE, I2C_C=60,SPI_C,UART_C,I_WRITE,I_READ,I_WRITEMEM,I_READMEM,SP_WRITE,SP_READ,SP_TRANSFER,U_WRITE,U_READ,U_ANY,P_IRQ,WEB_C=80,WEB_ROUTE,WEB_RUN,WEB_ONCE,W_START_AP,SERVO_C=85,SERVO_WRITE,SERVO_US,SERVO_READ,SERVO_READ_US,SERVO_DETACH,LIST_C,DICT_C,SUM_C,STR_C,MIN_C,MAX_C,I_SCAN, M_SQRT=120,M_SIN,M_COS,M_TAN,M_FLOOR,M_CEIL,TICKS_DIFF,TICKS_ADD};
+    P_VALUE,P_ON,P_OFF,P_TOGGLE,P_READ,P_DUTY,W_ACTIVE,W_CONNECT,W_DISCONNECT,W_CONNECTED,W_CONFIG, S_C,S_CONNECT,S_BIND,S_LISTEN,S_ACCEPT,S_SEND,S_SENDALL,S_RECV,S_SENDTO,S_RECVFROM,S_CLOSE,S_TIMEOUT,H_GET,H_POST,H_READ,H_CLOSE, I2C_C=60,SPI_C,UART_C,I_WRITE,I_READ,I_WRITEMEM,I_READMEM,SP_WRITE,SP_READ,SP_TRANSFER,U_WRITE,U_READ,U_ANY,P_IRQ,WEB_C=80,WEB_ROUTE,WEB_RUN,WEB_ONCE,W_START_AP,SERVO_C=85,SERVO_WRITE,SERVO_US,SERVO_READ,SERVO_READ_US,SERVO_DETACH,LIST_C,DICT_C,SUM_C,STR_C,MIN_C,MAX_C,I_SCAN, M_SQRT=120,M_SIN,M_COS,M_TAN,M_FLOOR,M_CEIL,TICKS_DIFF,TICKS_ADD,DAC_C,DAC_WRITE,DAC_U16,BLE_C,BLE_ACTIVE,BLE_ADV,BLE_STOP_ADV,BLE_CONNECTED,BLE_READ,BLE_WRITE,BLE_POLL};
   static constexpr int MAX_PACKET=512, BYTE_SLOTS=6, NET_SLOTS=4;
   struct ByteBlock {uint16_t refs=0,len=0,port=0;uint8_t ip[4]={},data[MAX_PACKET]={};};
-  struct Collection {uint16_t refs=0;uint8_t type=0,head=254,len=0,tail=254;};
+  struct Collection {uint16_t refs=0;uint8_t type=0,head=254,len=0,tail=254,owner=0;};
+  static bool collectionRef(uint8_t t){return t==LIST||t==DICT||t==COLMETHOD||t==INSTANCE||t==BOUND_METHOD;}
   struct Val {
     union {double n;uint16_t s[4];ByteBlock* bytes;Collection* col;};
     uint32_t tag=0;uint8_t t=NONE,aux=0;
     Val():n(0){} Val(const Val& o):n(0),tag(o.tag),t(o.t),aux(o.aux){copy(o);}
-    void copy(const Val& o){if(o.t==LIST||o.t==DICT||o.t==COLMETHOD){col=o.col;if(col)++col->refs;}else if(o.t==BYTES||o.t==DGRAM){bytes=o.bytes;if(bytes)++bytes->refs;}else if(o.t==STR||o.t==IPTUP||o.t==ADDR||o.t==ACCEPTED){for(int i=0;i<4;i++)s[i]=o.s[i];}else n=o.n;}
-    void release(){if((t==LIST||t==DICT||t==COLMETHOD)&&col)--col->refs;else if((t==BYTES||t==DGRAM)&&bytes)--bytes->refs;}
+    void copy(const Val& o){if(collectionRef(o.t)){col=o.col;if(col)++col->refs;}else if(o.t==BYTES||o.t==DGRAM){bytes=o.bytes;if(bytes)++bytes->refs;}else if(o.t==STR||o.t==IPTUP||o.t==ADDR||o.t==ACCEPTED){for(int i=0;i<4;i++)s[i]=o.s[i];}else n=o.n;}
+    void release(){if(collectionRef(t)&&col)--col->refs;else if((t==BYTES||t==DGRAM)&&bytes)--bytes->refs;}
     ~Val(){release();}
     Val& operator=(const Val& o){if(this!=&o){release();tag=o.tag;t=o.t;aux=o.aux;copy(o);}return *this;}
   };
@@ -84,7 +95,7 @@ private:
   Collection collections[COL_SLOTS]; Val cells[CELL_SLOTS]; uint8_t links[CELL_SLOTS];
   void collect(); void clearCollections(); Val newCollection(Type); bool addItem(const Val&,const Val&,const Val&);
   int itemCell(const Val&,int); int dictCell(const Val&,const Val&); bool keyOK(const Val&); bool equal(const Val&,const Val&,int=0);
-  Val subscript(Val,Val); bool putItem(Val,Val,Val); Val collectionMember(Val,const char*); Val collectionCall(Val,Val*,int);
+  Val subscript(Val,Val); Val slice(const Val&,const Val&,const Val&,const Val&); bool putItem(Val,Val,Val); Val collectionMember(Val,const char*); Val collectionCall(Val,Val*,int);
   bool contains(const Val&,const Val&); void showCollection(Val,int); Val iterationItem(const Val&,int);
   NetState nets[NET_SLOTS];uint32_t nextHandle=0;
   Val makeBytes(const uint8_t*,size_t);Val bytesBuffer();Val address(const char*,int);Val peerAddress(const uint8_t*,uint16_t);
@@ -93,6 +104,7 @@ private:
   int readNetRaw(int,uint8_t*,size_t);int readNet(int,uint8_t*,size_t);int httpByte(int);bool sendAll(int,const uint8_t*,size_t);bool httpLine(int,char*,size_t,size_t&);
   Val httpRequest(bool,Val*,int);Val httpRead(int,size_t);Val netCall(int,Val,Val*,int);static int module(const char*);
   Val peripheralCall(int,Val,Val*,int);
+  bool bleActive=false;Val bleCall(int,Val*,int);
   static constexpr int SERVO_SLOTS=4;
   struct ServoState {uint32_t tag=0;int16_t pin=-1,lo=1000,hi=2000,pulse=1500;};
   ServoState servos[SERVO_SLOTS];uint32_t nextServo=0;
@@ -101,7 +113,7 @@ private:
   Val servoCall(int,Val,Val*,int);
   int8_t irqHandlers[2]={-1,-1};bool inIRQ=false;void clearIRQ();void dispatchIRQ();
   struct Line {uint16_t offset,stop; uint8_t indent; uint8_t num;};
-  struct Func { uint16_t name,args[4]; uint8_t argc; uint8_t first,end; };
+  struct Func { uint16_t name,args[4]; uint8_t argc; uint8_t first,end,owner; };
   enum Flow {NORMAL,BREAK,CONTINUE,RETURN,FAILED};
   struct Result { Flow flow; Val value; };
   struct Frame {Val vars[8]; uint16_t names[8]; uint8_t count;};
@@ -110,9 +122,15 @@ private:
   Frame frames[3]; uint8_t frameCount;
   Line lines[MAXLINES]; char* sourceBase=nullptr; int lineCount;
   Func funcs[6]; uint8_t funcCount; uint32_t runGeneration=0;
+  struct ClassDef {uint16_t name; uint8_t base;};
+  ClassDef classes[3];uint8_t classCount=0;
   char strings[1792]; uint16_t used;
   uint16_t stringCache[16]; void clearStringCache();
-  const char* err; int errLine, currentLine, exprDepth, blockDepth;
+  enum ErrKind:uint8_t {E_RUNTIME,E_VALUE,E_TYPE,E_INDEX,E_KEY,E_NAME,E_ZERO,E_OVERFLOW,E_IO,E_INTERRUPT,E_ANY};
+  const char* err; int errLine, currentLine, exprDepth, blockDepth;ErrKind errKind=E_RUNTIME;
+  static ErrKind classifyError(const char*); static int exceptionKind(const char*);
+  Result tryStatement(int&,int,int,const char*);
+  Result raiseStatement(const char*);
   bool stationActive,apActive=false;
   struct Route {uint16_t path;uint8_t function;bool post;};
   Route routes[6];uint8_t routeCount=0;uint32_t webId=0;uint16_t webPort=80;bool webRunning=false;
@@ -141,6 +159,13 @@ private:
   Val call(Val,Val*,int);
   Val member(Val,const char*);
   Val functionCall(int,Val*,int);
+  bool defineFunction(int,int,int,const char*,uint8_t,int&);
+  Result classStatement(int&,int,int,const char*);
+  Val objectMember(Val,const char*);
+  bool putAttribute(Val,const char*,Val);
+  Val objectCall(Val,Val*,int);
+  int findMethod(int,const char*) const;
+  bool instanceOf(const Val&,int) const;
   static bool identStart(char); static bool identChar(char);
   static void ws(const char*&); static bool word(const char*&,const char*);
   static bool symbol(const char*&,const char*); static bool identifier(const char*&,char*,size_t);
@@ -150,6 +175,7 @@ private:
     Parser(UnoVM& m,const char* p):m(m),p(p){}
     Val expr(bool=true); Val logicOr(bool); Val logicAnd(bool); Val logicNot(bool);
     Val comparison(bool); Val sum(bool); Val product(bool); Val unary(bool); Val power(bool); Val atom(bool);
+    bool hasComprehension(char) const; Val comprehension(bool,bool);
     Val calc(const Val&,const Val&,const char*); Val compare(const Val&,const Val&,const char*);
   };
 };

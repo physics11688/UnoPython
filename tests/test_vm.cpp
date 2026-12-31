@@ -11,6 +11,16 @@ struct Mock:UnoIO{
  bool interrupted()override{return stopped||(interruptAfter>=0&&++calls>=interruptAfter);} void pause(uint32_t n)override{time+=n;} uint32_t ticks()override{return time;}
  void mode(int p,int m)override{modes[p]=m;} int read(int p)override{return pins[p];} void write(int p,int v)override{pins[p]=v;}
  int adc(int)override{return 32768;} void pwm(int p,int d)override{duties[p]=d;}
+ int dacValue=-1;void dac(int p,int d)override{assert(p==14);dacValue=d;}
+ bool bleAvailable=true,bleOn=false,bleLinked=false,bleAdv=false;std::string bleIn,bleOut,bleName;
+ bool bleSupported()const override{return bleAvailable;}
+ bool bleBegin()override{return bleOn=true;}
+ void bleEnd()override{bleOn=bleLinked=bleAdv=false;}
+ bool bleAdvertise(const char* name)override{bleName=name;return bleAdv=true;}
+ void bleStopAdvertising()override{bleAdv=false;}
+ bool bleConnected()override{return bleLinked;}
+ int bleRead(uint8_t* p,size_t n)override{if(n>bleIn.size())n=bleIn.size();memcpy(p,bleIn.data(),n);bleIn.erase(0,n);return n;}
+ bool bleWrite(const uint8_t* p,size_t n)override{bleOut.assign((const char*)p,n);return true;}
  int servoPins[4]={-1,-1,-1,-1},servoPulses[4]={};bool servoOK=true;
  bool servoAttach(int i,int p,int lo,int hi)override{assert(i>=0&&i<4&&servoPins[i]<0&&lo<=1500&&hi>=1500);if(!servoOK)return false;servoPins[i]=p;servoPulses[i]=1500;return true;}
  void servoPulse(int i,int us)override{assert(servoPins[i]>=0);servoPulses[i]=us;}
@@ -242,6 +252,58 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  test("print(000, 2147483647, -2147483647)","0 2147483647 -2147483647\n");
  test("print(str(-2147483647-1),str(0),str(2147483647))","-2147483648 0 2147483647\n");
  error("01","leading zero");
+ vm.reset();
+ test("from machine import DAC, Pin\nout=DAC(14)\nout.write(4095)\nprint(out)","DAC(14)\n");assert(io.dacValue==4095);
+ test("out.write_u16(32768)","");assert(io.dacValue==2048);
+ test("DAC(Pin(14)).write(0)","");assert(io.dacValue==0);
+ error("DAC(15)","requires A0");error("out.write(4096)","invalid DAC");error("out.write_u16(-1)","invalid DAC");
+ test("a=[0,1,2,3,4,5]\nprint(a[1:5:2],a[::-1],a[-3:],a[:-3],a[None:None])","[1, 3] [5, 4, 3, 2, 1, 0] [3, 4, 5] [0, 1, 2] [0, 1, 2, 3, 4, 5]\n");
+ test("print('hello'[1:4], 'hello'[::-1], b'ABCDEF'[::2],b'ABC'[5:1])","ell olleh b'ACE' b''\n");
+ test("print(a[100:-100:-2],a[-100:100:2],a[2:2],a[:-1:-1])","[5, 3, 1] [0, 2, 4] [] []\n");
+ error("a[::0]","slice step");error("a[1.5:]","slice indices");error("{'x':1}[:]","slice requires");
+ vm.reset();
+ test("print([i*i for i in range(6) if i%2==0],{i:i*i for i in range(3)})","[0, 4, 16] {0: 0, 1: 1, 2: 4}\n");
+ test("i=99\na=[i+1 for i in [1,2,3]]\nprint(a,i)","[2, 3, 4] 99\n");
+ test("print([c for c in 'abc'],[x+1 for x in b'AB'],[x for x in range(2,0,-1)])","['a', 'b', 'c'] [66, 67] [2, 1]\n");
+ test("print([[j+i for j in range(2)] for i in range(3)])","[[0, 1], [1, 2], [2, 3]]\n");
+ error("print(c)","unknown name");error("a=[x for x in range(70)]","item pool full");test("print(i)","99\n");error("print(x)","unknown name");
+ test("def f(n):\n    a=[n+i for i in range(3)]\n    return a\nprint(f(4))","[4, 5, 6]\n");
+ test("print(False and [i/0 for i in missing], True or {i:missing for i in range(3)})","False True\n");
+ vm.reset();
+ test("try:\n    print(1/0)\nexcept ValueError:\n    print('bad')\nexcept ZeroDivisionError as e:\n    print(e)\nfinally:\n    print('done')\nprint('after')","division by zero\ndone\nafter\n");
+ test("try:\n    print('ok')\nexcept:\n    print('bad')\nelse:\n    print('else')\nfinally:\n    print('finally')","ok\nelse\nfinally\n");
+ test("try:\n    int('wrong')\nexcept ValueError:\n    print('caught')","caught\n");
+ test("try:\n    raise ValueError('bad value')\nexcept ValueError as e:\n    print(e)","bad value\n");
+ error("try:\n    print(1/0)\nexcept ValueError:\n    pass","division by zero");
+ test("def f():\n    try:\n        return 3\n    finally:\n        print('cleanup')\nprint(f())","cleanup\n3\n");
+ test("for i in range(3):\n    try:\n        if i==1:\n            continue\n        print(i)\n    finally:\n        print('f')","0\nf\nf\n2\nf\n");
+ test("try:\n    try:\n        raise ValueError('nested')\n    finally:\n        print('inner')\nexcept Exception as e:\n    print(e)","inner\nnested\n");
+ error("try:\n    raise KeyboardInterrupt\nexcept:\n    print('no')","raised exception");
+ error("try:\n    pass","requires except");error("try:\n    pass\nexcept:\n    pass\nexcept ValueError:\n    pass","clause order");
+ vm.reset();
+ test("class Counter:\n    def __init__(self,n):\n        self.n=n\n    def add(self,v):\n        self.n+=v\n        return self.n\nclass Twice(Counter):\n    def add(self,v):\n        return Counter.add(self,2*v)\na=Counter(1)\nb=Twice(3)\nprint(a.add(2),b.add(2),a.n,b.n,a==b,a==a)","3 7 3 7 False True\n");
+ error("a.add(1)","only valid in its source run");
+ vm.reset();
+ test("class Item:\n    def __init__(self,v):\n        self.v=v\n    def value(self):\n        return self.v\nclass Child(Item):\n    pass\nx=Child(7)\nf=x.value\nx=None\nprint(f())","7\n");
+ test("class Thing:\n    pass\nfor i in range(100):\n    t=Thing()\n    t.v=t\n    t=None\nprint('reclaimed')","reclaimed\n");
+ error("class A:\n    def f():\n        pass","self parameter");
+ error("class A(Missing):\n    pass","unknown base");
+ error("class A:\n    pass\na=A(1)","takes no arguments");
+ error("class A:\n    def __init__(self):\n        return 1\na=A()","must return None");
+ vm.reset();
+ test("class A:\n    def __init__(self):\n        self.v='kept'\n    def get(self):\n        return self.v\na=A()\nfor i in range(1000):\n    s=str(i)\nprint(a.get())","kept\n");
+ vm.reset();io.connected=false;io.ap=false;io.bleAvailable=false;
+ test("import bluetooth\nb=bluetooth.BLE()\nprint(b.active())","False\n");
+ error("b.active(True)","unavailable");io.bleAvailable=true;io.connected=true;
+ error("b.active(True)","disconnect Wi-Fi");io.connected=false;
+ test("b.active(True)\nb.advertise('UnoPython')\nprint(b.active(),b.connected(),b.read())","True False None\n");assert(io.bleAdv&&io.bleName=="UnoPython");
+ error("b.advertise('1234567890123')","1..12");error("b.write(b'hi')","not connected");
+ io.bleLinked=true;io.bleIn="abc";
+ test("print(b.connected(),b.read(),b.read(),b.write(b'hello'))\nb.poll()","True b'abc' None 5\n");assert(io.bleOut=="hello");
+ error("b.write(b'123456789012345678901')","1..20");
+ error("import network\nw=network.WLAN(network.STA_IF)\nw.connect('TEST','password')","disable BLE");
+ test("b.stop_advertising()\nb.active(False)\nprint(b.active())","False\n");assert(!io.bleOn&&!io.bleAdv);
+ test("b.active(True)","");vm.reset();assert(!io.bleOn);
  vm.reset();
  std::cout<<count<<" tests passed; UnoVM sizeof on host = "<<sizeof(UnoVM)<<" bytes\n";
 }

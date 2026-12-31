@@ -19,6 +19,7 @@ void UnoVM::compactStrings(Val* root){
   };
   mark(0);
   if(root)markVal(*root);
+  for(int i=0;i<classCount;i++)mark(classes[i].name);
   for(int i=0;i<funcCount;i++){mark(funcs[i].name);for(int j=0;j<funcs[i].argc;j++)mark(funcs[i].args[j]);}
   for(int i=0;i<routeCount;i++)mark(routes[i].path);
   for(int i=0;i<globalCount;i++){mark(globalNames[i]);markVal(globals[i]);}
@@ -33,6 +34,7 @@ void UnoVM::compactStrings(Val* root){
           else if(v.t==IPTUP)for(int i=0;i<4;i++)if(v.s[i]==src)v.s[i]=dest;
         };
         if(root)moveVal(*root);
+        for(int i=0;i<classCount;i++)if(classes[i].name==src)classes[i].name=dest;
         for(int i=0;i<funcCount;i++){if(funcs[i].name==src)funcs[i].name=dest;for(int j=0;j<funcs[i].argc;j++)if(funcs[i].args[j]==src)funcs[i].args[j]=dest;}
         for(int i=0;i<routeCount;i++)if(routes[i].path==src)routes[i].path=dest;
         for(int i=0;i<globalCount;i++){if(globalNames[i]==src)globalNames[i]=dest;moveVal(globals[i]);}

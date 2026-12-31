@@ -6,19 +6,19 @@
 void UnoVM::clearCollections(){for(auto& c:cells)c=val();for(auto& c:collections)c=Collection();memset(links,CELL_FREE,sizeof links);}
 void UnoVM::collect(){
  uint16_t incoming[COL_SLOTS]={};bool live[COL_SLOTS]={};
- for(int i=0;i<CELL_SLOTS;i++)if(links[i]!=CELL_FREE){Val& v=cells[i];if(v.t==LIST||v.t==DICT||v.t==COLMETHOD)++incoming[v.col-collections];}
+ for(int i=0;i<CELL_SLOTS;i++)if(links[i]!=CELL_FREE){Val& v=cells[i];if(collectionRef(v.t))++incoming[v.col-collections];}
  for(int i=0;i<COL_SLOTS;i++)live[i]=collections[i].type&&collections[i].refs>incoming[i];
- bool changed;do{changed=false;for(int i=0;i<COL_SLOTS;i++)if(live[i])for(int j=collections[i].head;j!=CELL_END;j=links[j]){Val& v=cells[j];if(v.t==LIST||v.t==DICT||v.t==COLMETHOD){int k=v.col-collections;if(!live[k]){live[k]=true;changed=true;}}}}while(changed);
+ bool changed;do{changed=false;for(int i=0;i<COL_SLOTS;i++)if(live[i])for(int j=collections[i].head;j!=CELL_END;j=links[j]){Val& v=cells[j];if(collectionRef(v.t)){int k=v.col-collections;if(!live[k]){live[k]=true;changed=true;}}}}while(changed);
  for(int i=0;i<COL_SLOTS;i++)if(collections[i].type&&!live[i]){for(int j=collections[i].head;j!=CELL_END;){int next=links[j];cells[j]=val();links[j]=CELL_FREE;j=next;}}
  for(int i=0;i<COL_SLOTS;i++)if(!live[i])collections[i]=Collection();
 }
 UnoVM::Val UnoVM::newCollection(Type t){for(int attempt=0;attempt<2;attempt++){for(auto& c:collections)if(!c.type){c.type=t;c.refs=1;Val v;v.t=t;v.col=&c;return v;}if(!attempt)collect();}fail("collection pool full (12 live containers)");return val();}
 int UnoVM::itemCell(const Val& v,int i){int n=v.col->len;if(i<0)i+=n;if(i<0||i>=n)return -1;int j=v.col->head;while(i--){j=links[j];if(v.t==DICT)j=links[j];}return j;}
 bool UnoVM::keyOK(const Val& v){return numeric(v)||v.t==STR||v.t==NONE||v.t==BYTES;}
-bool UnoVM::equal(const Val& a,const Val& b,int depth){if(numeric(a)&&numeric(b))return a.n==b.n;if(a.t!=b.t)return false;switch(a.t){case NONE:return true;case STR:return !strcmp(cstr(a),cstr(b));case BYTES:return a.bytes->len==b.bytes->len&&!memcmp(a.bytes->data,b.bytes->data,a.bytes->len);case LIST:case DICT:{if(a.col==b.col)return true;if(a.col->len!=b.col->len)return false;if(depth>=8){fail("collection comparison nesting limit");return false;}for(int i=a.col->head,j=b.col->head;i!=CELL_END;){if(a.t==DICT){j=dictCell(b,cells[i]);if(j<0)return false;i=links[i];j=links[j];}if(!equal(cells[i],cells[j],depth+1))return false;i=links[i];j=links[j];}return true;}default:return false;}}
+bool UnoVM::equal(const Val& a,const Val& b,int depth){if(numeric(a)&&numeric(b))return a.n==b.n;if(a.t!=b.t)return false;switch(a.t){case NONE:return true;case INSTANCE:return a.col==b.col;case STR:return !strcmp(cstr(a),cstr(b));case BYTES:return a.bytes->len==b.bytes->len&&!memcmp(a.bytes->data,b.bytes->data,a.bytes->len);case LIST:case DICT:{if(a.col==b.col)return true;if(a.col->len!=b.col->len)return false;if(depth>=8){fail("collection comparison nesting limit");return false;}for(int i=a.col->head,j=b.col->head;i!=CELL_END;){if(a.t==DICT){j=dictCell(b,cells[i]);if(j<0)return false;i=links[i];j=links[j];}if(!equal(cells[i],cells[j],depth+1))return false;i=links[i];j=links[j];}return true;}default:return false;}}
 int UnoVM::dictCell(const Val& v,const Val& key){for(int i=v.col->head;i!=CELL_END;i=links[links[i]])if(equal(cells[i],key))return i;return -1;}
 bool UnoVM::addItem(const Val& v,const Val& a,const Val& b){
- bool dict=v.t==DICT;int first=-1,second=-1;
+ bool dict=v.t==DICT||v.t==INSTANCE;int first=-1,second=-1;
  for(int attempt=0;attempt<2;attempt++){
   first=second=-1;
   for(int i=0;i<CELL_SLOTS;i++)if(links[i]==CELL_FREE){if(first<0){first=i;if(!dict)break;}else{second=i;break;}}

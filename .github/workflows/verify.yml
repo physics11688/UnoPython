@@ -29,10 +29,16 @@ jobs:
       - uses: arduino/setup-arduino-cli@v2
         with:
           version: "1.x"
-      - name: Install Arduino Renesas core and Servo
+      - name: Install Arduino Renesas core, Servo and ArduinoBLE
         run: |
           arduino-cli core update-index
           arduino-cli core install arduino:renesas_uno@1.6.0
           arduino-cli lib install Servo@1.3.0
+          arduino-cli lib install ArduinoBLE
       - name: Compile for Arduino UNO R4 WiFi
         run: arduino-cli compile --fqbn arduino:renesas_uno:unor4wifi UnoPython
+      - name: Compile BLE profile
+        run: arduino-cli compile --fqbn arduino:renesas_uno:unor4wifi --build-property compiler.cpp.extra_flags=-DUNOPYTHON_RADIO=1 UnoPython
+      - name: Check experimental combined radio profile
+        continue-on-error: true
+        run: arduino-cli compile --fqbn arduino:renesas_uno:unor4wifi --build-property compiler.cpp.extra_flags=-DUNOPYTHON_RADIO=2 UnoPython

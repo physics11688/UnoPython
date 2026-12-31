@@ -1,14 +1,14 @@
-# UnoPython 0.8 — Arduino UNO R4 WiFi
+# UnoPython 0.9 — Arduino UNO R4 WiFi
 
 Python 3 の一部を RA4M1 上で直接解釈する、小型の独立インタプリタの試作版です。MicroPythonそのものではありません。ESP32-S3 の純正ファームウェアは維持し、Arduino Core と WiFiS3 を使用します。Arduino公式の Servo ライブラリ（Renesas対応版）が必要です。Python側は追加ライブラリ不要です。
 
-**検証状況:** PC上で694件（500回のREPL反復を含む）のテストをASan/UBSan付きで実行済み（ローカル環境の制約でLeakSanitizerのみ無効）。Arduino側スケッチは模擬ヘッダでC++11コンパイル済み。v0.7ではArduino UNO R4 WiFi向けに実コンパイル・リンク成功（Flash 159088 B、静的RAM 22744 B、Renesas Core 1.6.0・Servo 1.3.0）。v0.8のビルド結果はGitHub Actionsを参照。実機に書き込んだ状態での動作・速度・スタック使用量は未検証です。
+**検証状況:** PC上で747件（500回のREPL反復を含む）のASan/UBSanテストに成功（ローカルではLeakSanitizerのみ無効）。v0.8のUNO R4 WiFiビルドはFlash 157608 B、静的RAM 23032 B。v0.9はGitHub Actionsで実コンパイルを検証します。実機への書き込み、DACの電圧、BLE電波通信、実機速度・スタック余裕は未検証です。
 
 ## 1. ファームウェアの書き込み
 
 1. このリポジトリをクローン、またはZIPをダウンロードして展開する。
 2. Arduino IDE 2 のボードマネージャから **Arduino UNO R4 Boards** をインストールする。
-3. ライブラリマネージャから Arduino公式 **Servo**（Renesas対応版）をインストールする。`UnoPython/UnoPython.ino` を開く。同じフォルダ内の `UnoVM.h`、`UnoVM.cpp`、`UnoNet.cpp`、`UnoPeripheral.cpp`、`UnoWeb.cpp`、`UnoCollection.cpp`、`UnoString.cpp` も必要。
+3. ライブラリマネージャから Arduino公式 **Servo**（Renesas対応版）をインストールする。`UnoPython/UnoPython.ino` を開く。同じフォルダ内の全ソース・ヘッダも必要。BLEを利用する場合はArduinoBLEもインストールする（下記参照）。
 4. ボードを **Arduino UNO R4 WiFi**、ポートを実機に設定し、検証・アップロードする。
 5. Wi-Fi機能が使えない場合は、Arduino IDEのFirmware Updaterから純正の接続用ファームウェアのバージョンを確認する。独自ESP32-S3ファームウェアの書き込みは不要。
 6. シリアルモニタを115200 baud、改行あり（LF、またはCRLF）に設定する。起動時に `>>> ` が表示される。
@@ -66,7 +66,7 @@ led.off()
 | `:save` | RAM上のスクリプトをEEPROMに保存（起動時自動実行） |
 | `:load` | 保存済みスクリプトを読み込み（実行はしない） |
 | `:erase` | 保存済みスクリプトの自動実行を無効化 |
-| `:reset` | VMの変数、文字列を初期化しソケットを閉じる（サーボ信号も停止する。その他のGPIO・Wi-Fi接続は変更しない） |
+| `:reset` | VMの変数、文字列を初期化しソケットを閉じる（サーボ信号・BLEも停止する。その他のGPIO・Wi-Fi接続は変更しない） |
 | `:help` | ヘルプ |
 
 保存スクリプトは起動から2秒間にシリアル入力を検出すると自動実行をスキップします。保存プログラムが無限ループでもCtrl+Cで停止可能な設計です（実機未検証）。最初は有限ループのサンプルで確認してください。EEPROMは先頭領域を使用します。既存データと競合する可能性があり、保存の途中で電源が切れると以前のプログラムも失うことがあります。書き込み寿命があるため頻繁な保存は避けてください。`:erase` は無効化だけで、内容を安全消去しません。Wi-Fiパスワードを含むスクリプトを保存すると平文で残るため、共有機では保存しないでください。
@@ -125,10 +125,10 @@ GPIO番号14～19はA0～A5。外部回路はUNO R4の電圧・電流定格内�
 - 1プログラム最大2047バイト（改行込み）、最大96有効行、1行191バイト、最大24グローバル変数、1関数8ローカル変数（引数を含む）、6関数、呼び出し深さ3、式の深さ10、ブロック深さ12。
 - 関数は同じスクリプトの実行中のみ有効。REPLから永続的に呼び出すことはできません。
 - 文字列・識別子共通プール1792バイト。重複を再利用し、REPL入力の間・トップレベル文やループの安全な境界で未使用文字列を回収する。関数・ネストしたループ・Webサーバの処理中など、回収できない区間もある。ライブ文字列または1区間の割り当て量が上限を超えるとエラーになる。
-- 一般のtuple、class、try/except、標準ライブラリ、キーワード引数、複数行の式、Unicode文字単位の処理は未対応。
-- DAC、PWM周波数設定、汎用TLSソケット、Wi-Fi経由転送、Thonny raw REPL互換は未実装。
+- 一般のtuple、完全なclass/例外仕様、標準ライブラリ、キーワード引数、複数行の式、Unicode文字単位の処理は未対応。
+- PWM周波数設定、汎用TLSソケット、Wi-Fi経由転送、Thonny raw REPL互換は未実装。
 - `wlan.connect()` はMicroPythonとは異なり同期処理、`Pin`の数値などもPicoとは異なる。floatの表示は実機側で小数点以下6桁。整数最小値の直接リテラル `-2147483648` は字句制限により未対応。
-- 言語処理系本体はPC上でsizeof 8216バイト（64bitホスト、v0.7比+288バイト）。v0.7で廃止した2048バイトの作業用バッファを含む比較ではv0.6より小さい。実機のフラッシュ・SRAM・スタック余裕を保証する値ではありません。
+- 言語処理系本体はPC上でsizeof 8248バイト（64bitホスト、v0.8比+32バイト）。v0.7で廃止した2048バイトの作業用バッファを含む比較ではv0.6より小さい。実機のフラッシュ・SRAM・スタック余裕を保証する値ではありません。
 
 ## 5. v0.2 ネットワーク機能
 
@@ -158,7 +158,7 @@ s.close()
 | `s.settimeout(seconds)` | 読取り・accept・UDP受信・sendallの無進捗タイムアウト0～60秒（既定5秒）。接続は別途5秒を指定。WiFiS3内部のブロッキング処理中は割込み・期限を厳密には保証できない |
 | `s.close()` | ソケットを閉じる。閉じたハンドルは再利用不可。`:reset` またはWi-Fi切断でも全ソケットを閉じる |
 
-ソケットは合計4個（HTTPも含む）、同時TCP待ち受け1個・UDP1個。`usocket` は `socket` の別名。例外処理が未対応のためエラーはスクリプトを停止します。停止後の残存ソケットは `:reset` で解放できます。
+ソケットは合計4個（HTTPも含む）、同時TCP待ち受け1個・UDP1個。`usocket` は `socket` の別名。捕捉されなかったエラーはスクリプトを停止します。停止後の残存ソケットは `:reset` で解放できます。
 
 ### HTTPクライアント
 
@@ -287,9 +287,13 @@ UnoPython/UnoPeripheral.cpp I2C・SPI・UART・割り込み
 UnoPython/UnoWeb.cpp      内蔵HTTPサーバー
 UnoPython/UnoCollection.cpp リスト・辞書・共有アリーナ・循環参照回収
 UnoPython/UnoString.cpp   文字列回収・スカラー文字列変換
+UnoPython/UnoSyntax.cpp   スライス・内包表記・例外処理
+UnoPython/UnoClass.cpp    クラスと単一継承
+UnoPython/UnoBLE.cpp      BLE UART風API
+UnoPython/UnoConfig.h     無線プロファイル
 examples/                 GPIO・Wi-Fi・TCP・UDP・HTTPのサンプル
  tools/upload.py           USBシリアル転送
- tests/test_vm.cpp         模擬GPIO/Wi-Fiを用いた694テスト
+ tests/test_vm.cpp         模擬GPIO/Wi-Fi/BLEを用いた747テスト
  tests/bench_vm.cpp        PC上の実行速度ベンチマーク
  tests/stubs/              Arduinoスケッチ構文確認用の模擬ヘッダ（実機用ではない）
 ```
@@ -367,7 +371,7 @@ print(info["average"])
 - `[]`、`{key: value}`、入れ子、末尾カンマ、負のリスト添字、単純な添字代入（`d['a'][0] = 1` を含む）、`len`、真偽値、等値比較、`in` / `not in`、`for` に対応。代入は参照共有（浅いコピーは `list(a)` / `dict(d)`）。
 - リスト: `append`、`pop([index])`、`clear`、`list()`、`list(a)`、数値リストの `sum(a)`。辞書: `get(key[,default])`、`pop(key[,default])`、`clear`、`keys()`、`values()`、`dict()`、`dict(d)`。`keys()` と `values()` はCPythonの動的viewではなくリストのスナップショット。辞書は挿入順。辞書のキーは数値、str、bytes、None。
 - 共有メモリ上の最大12コンテナ、64セル（リスト要素1セル、辞書1組2セル）。他にコレクションがなければリスト64要素または辞書32組。ネスト・コピー・keys()等も同じ上限を消費。容量超過はエラー。循環参照も回収し、使用されないbytesの参照も解放する。v0.6当時は文字列・識別子プールの回収は未実装（v0.7で一部対応）。
-- スライス、内包表記、`del`、`extend`、`insert`、`sort`、`items()`、添字の複合代入、一般tuple、完全なPython互換は未対応。辞書の反復中に構造を変更しないこと。文字列はバイト単位。
+- スライス代入、複数for節の内包表記、`del`、`extend`、`insert`、`sort`、`items()`、添字の複合代入、一般tuple、完全なPython互換は未対応。辞書の反復中に構造を変更しないこと。文字列はバイト単位。
 - 識別子を文字列プールに共通化、ソース位置を16 bitオフセット化、変数名と値を別配列にしてアラインメントの無駄を削減。従来のGPIO・Servo・通信機能、ソース長・行数・変数数・ソケット数・bytesバッファ数の上限は維持。
 
 | VM本体（sizeof） | v0.5 | v0.6 |
@@ -433,3 +437,83 @@ g++ -O2 -std=c++11 UnoPython/*.cpp tests/bench_vm.cpp -o unopython-bench
 ```
 
 実機側では `examples/benchmark.py` を転送して `ticks_ms()` で計測できる。通信速度・実機スタックの余裕は別途測定する必要がある。
+
+## v0.9 クラス・例外・スライス・DAC・Bluetooth LE
+
+### Python構文
+
+```python
+class Counter:
+    def __init__(self,n):
+        self.n=n
+    def add(self,v):
+        self.n+=v
+        return self.n
+class Twice(Counter):
+    def add(self,v):
+        return Counter.add(self,2*v)
+c=Twice(1)
+print(c.add(3))
+print([i*i for i in range(6) if i%2==0])
+print({i:i*i for i in range(3)})
+print([1,2,3,4][::-1])
+try:
+    print(1/0)
+except ZeroDivisionError as e:
+    print(e)
+finally:
+    print("done")
+```
+
+- クラス: トップレベル定義、インスタンス属性、初期化、メソッド、単一継承、オーバーライド。クラス最大3、関数とメソッドは合計6個、位置引数はメソッドのself以外最大3個。クラス・メソッドハンドルは同じスクリプト実行内でのみ有効。多重継承、super、クラス変数、デコレータ等は未対応。属性も共有コンテナ領域を使用。
+- 例外: try/except（複数節可）、else、finally、raiseと主要な組込み例外名に部分対応。except as の値は例外オブジェクトではなくメッセージ文字列。例外分類は部分的で、独自例外クラス・引数なしraiseは未対応。Ctrl+Cは安全に停止できるよう通常のexceptでは捕捉しない。
+- スライス: list、str、bytesの読み取り（負の添字・stepにも対応、strはバイト単位）。内包表記: listとdictの1つのfor節と任意のif節。rangeまたは対応する反復可能オブジェクトを利用。スライス代入、generators、集合内包表記は未対応。従来の容量上限を共有。
+
+### DAC
+
+```python
+from machine import DAC
+out=DAC(14) # A0
+out.write(2048) # 12 bit: 0..4095
+out.write_u16(32768) # 0..65535 を12 bitに変換
+```
+
+A0のみ。PWMではないアナログ電圧出力。対応する機器へ接続し、負荷を直接駆動しないこと。
+
+### Bluetooth Low Energy（BLE）
+
+UNO R4 WiFiのESP32-S3接続用ファームウェアとArduinoBLEを使用。Bluetooth Classic/SPPではなく、スマホ等から接続可能なBLEペリフェラル（UART風GATT通信）を試作した。MicroPythonの全BLE APIとは互換ではない。
+
+ビルド時に `UnoPython/UnoConfig.h` の `UNOPYTHON_RADIO` を指定する。
+
+| 値 | 無線機能 |
+| --- | --- |
+| 0（既定） | Wi-Fi、HTTP、ソケット、Webサーバー |
+| 1 | BLE（Wi-Fi無効） |
+| 2（実験用） | 両方のライブラリをリンクする。RAM制限や無線切替の動作は要検証。同時利用は対象外 |
+
+Arduino IDEでArduinoBLEライブラリをインストールし、接続用ファームウェアを更新してから使用。CLIの例:
+
+```sh
+arduino-cli lib install ArduinoBLE
+arduino-cli compile --fqbn arduino:renesas_uno:unor4wifi --build-property compiler.cpp.extra_flags=-DUNOPYTHON_RADIO=1 UnoPython
+```
+
+```python
+import bluetooth
+from time import sleep_ms
+ble=bluetooth.BLE()
+ble.active(True)
+ble.advertise('UnoPython')
+while True:
+    if ble.connected():
+        data=ble.read()
+        if data:
+            ble.write(data)
+    sleep_ms(20)
+```
+
+- `active()` / `active(True/False)`: 初期化・終了、`advertise(name)`: 1〜12文字のASCII名、`stop_advertising()`、`connected()`、`poll()`。
+- `read()`: 受信した最大20バイト（未受信ならNone）、`write(data)`: 接続先へ1〜20バイト送信。
+- GATT service UUID: 6E400001-B5A3-F393-E0A9-E50E24DCCA9E。RXは同UUIDの0002（write）、TXは0003（notify/read）。スマホのBLE UART対応アプリから接続可。連続パケットは取りこぼし得る。認証・暗号化・ペアリング、セントラル動作、任意GATT定義は未対応。重要な機器の制御用途には使わない。
+- BLEとWi-Fiの同時利用は不可。無線を切り替えるには先に既存の接続を停止する。物理通信・再接続・電波相互運用は実機で確認が必要。
