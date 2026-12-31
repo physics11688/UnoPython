@@ -58,6 +58,7 @@ def main():
     parser.add_argument("--toolchain", type=Path, default=ROOT / "build/arduino-toolchain")
     parser.add_argument("--output", type=Path, default=ROOT / "build/firmware")
     parser.add_argument("--no-lto", action="store_true", help="use normal compiler linking")
+    parser.add_argument("--direct-radio", action="store_true", help="experimental direct Wi-Fi and fixed GATT BLE adapters")
     parser.add_argument("--direct-wifi", action="store_true", help="experimental direct Wi-Fi modem adapter")
     parser.add_argument("--full-math", action="store_true", help="use standard double-precision decimal/math functions")
     parser.add_argument("--native-backtrace", action="store_true", help="retain Arduino native HardFault diagnostics")
@@ -89,6 +90,8 @@ def main():
         run("core", "install", f"arduino:renesas_uno@{CORE}")
     lib_index_updated = False
     for lib, version in LIBS.items():
+        if lib == "ArduinoBLE" and (args.direct_radio or args.profile == "wifi"):
+            continue
         props = tc / "user/libraries" / lib / "library.properties"
         if not props.is_file() or f"version={version}" not in props.read_text(encoding="utf-8").splitlines():
             if not lib_index_updated:
@@ -97,11 +100,13 @@ def main():
             run("lib", "install", f"{lib}@{version}")
     patch_core(core)
 
-    out = (args.output / (args.profile + ("-direct" if args.direct_wifi else ""))).resolve()
+    out = (args.output / (args.profile + ("-direct-radio" if args.direct_radio else "-direct" if args.direct_wifi else ""))).resolve()
     out.mkdir(parents=True, exist_ok=True)
     flags = []
-    if args.direct_wifi:
+    if args.direct_wifi or args.direct_radio:
         flags.append("-DUNOPYTHON_DIRECT_WIFI=1")
+    if args.direct_radio:
+        flags.append("-DUNOPYTHON_DIRECT_BLE=1")
     if not args.native_backtrace:
         flags.extend(["-g0", "-UBACKTRACE_SUPPORT"])
     if not args.full_math:

@@ -6,7 +6,9 @@
 #include <WiFiS3.h>
 #include <WiFiSSLClient.h>
 #endif
-#if UNO_BLE
+#if UNO_BLE && UNOPYTHON_DIRECT_BLE
+#include "UnoArduinoHci.h"
+#elif UNO_BLE
 #include <ArduinoBLE.h>
 #endif
 #include <EEPROM.h>
@@ -29,7 +31,13 @@ class BoardIO : public UnoIO {
   WiFiSSLClient tls;
   int tlsSlot=-1;
 #endif
-#if UNO_BLE
+#if UNO_BLE && UNOPYTHON_DIRECT_BLE
+  UnoArduinoHci hciPort;
+  UnoMiniBle miniBle{hciPort};
+  uint32_t bleLastPoll=0;
+  bool bleOn=false;
+  void pollRadio(){if(bleOn&&(uint32_t)(millis()-bleLastPoll)>=5){miniBle.poll();bleLastPoll=millis();}}
+#elif UNO_BLE
   BLEService bleService{"6E400001-B5A3-F393-E0A9-E50E24DCCA9E"};
   BLECharacteristic bleRx{"6E400002-B5A3-F393-E0A9-E50E24DCCA9E", BLEWrite|BLEWriteWithoutResponse,20};
   BLECharacteristic bleTx{"6E400003-B5A3-F393-E0A9-E50E24DCCA9E", BLERead|BLENotify,20};
@@ -84,7 +92,17 @@ public:
     return false;
 #endif
   }
-#if UNO_BLE
+#if UNO_BLE && UNOPYTHON_DIRECT_BLE
+  bool bleSupported() const override {return true;}
+  bool bleBegin() override {if(!miniBle.begin())return false;bleOn=true;bleLastPoll=millis();return true;}
+  void bleEnd() override {if(bleOn){miniBle.end();bleOn=false;}}
+  bool bleAdvertise(const char* name) override {return miniBle.advertise(name);}
+  void bleStopAdvertising() override {miniBle.stopAdvertising();}
+  bool bleConnected() override {miniBle.poll();return miniBle.connected();}
+  void blePoll() override {if(bleOn)miniBle.poll();}
+  int bleRead(uint8_t* p,size_t n) override {return miniBle.read(p,n);}
+  bool bleWrite(const uint8_t* p,size_t n) override {return miniBle.write(p,n);}
+#elif UNO_BLE
   bool bleSupported() const override {return true;}
   bool bleBegin() override {
     if(!BLE.begin())return false;

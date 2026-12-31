@@ -12,18 +12,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [wifi, combined]
+        profile: [ble, combined]
     steps:
       - uses: actions/checkout@v4
       - uses: arduino/setup-arduino-cli@v2
         with:
           version: "1.x"
       - name: Build direct firmware
-        run: python3 tools/build.py --direct-wifi --profile ${{ matrix.profile }} --toolchain "$RUNNER_TEMP/direct-toolchain" --output "$RUNNER_TEMP/firmware"
+        run: python3 tools/build.py --direct-radio --profile ${{ matrix.profile }} --toolchain "$RUNNER_TEMP/direct-toolchain" --output "$RUNNER_TEMP/firmware"
       - uses: actions/upload-artifact@v4
         with:
           name: UnoPython-direct-${{ matrix.profile }}
-          path: ${{ runner.temp }}/firmware/${{ matrix.profile }}-direct/UnoPython.ino.bin
+          path: ${{ runner.temp }}/firmware/${{ matrix.profile }}-direct-radio/UnoPython.ino.bin
   host:
     runs-on: ubuntu-latest
     steps:
@@ -32,6 +32,10 @@ jobs:
         run: |
           g++ -std=c++11 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie UnoPython/UnoDirectWifi.cpp tests/test_radio.cpp -o radio-tests
           ./radio-tests
+      - name: Test fixed GATT/HCI adapter
+        run: |
+          g++ -std=c++11 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie UnoPython/UnoMiniBle.cpp UnoPython/UnoMiniGatt.cpp tests/test_mini_ble.cpp -o ble-tests
+          ./ble-tests
       - name: Test VM
         run: |
           g++ -std=c++11 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie -DUNOPYTHON_RADIO=2 -DUNOPYTHON_SMALL_MATH=1 UnoPython/*.cpp tests/test_vm.cpp -o vm-tests
