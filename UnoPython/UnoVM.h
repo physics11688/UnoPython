@@ -9,6 +9,7 @@ struct UnoIO {
   virtual void number(double,bool)=0;
   virtual bool interrupted()=0;
   virtual void pause(uint32_t ms)=0;
+  virtual bool stackLow(){return false;} // asked before every nested block, call and expression
   virtual uint32_t ticks()=0;
   virtual void mode(int pin,int mode)=0;
   virtual int read(int pin)=0;
@@ -65,6 +66,8 @@ struct UnoIO {
 class UnoVM {
 public:
   static const int SOURCE=2048, MAXLINES=96, MAXLINE=192;
+  // Room one more block or function may need, with the library code below it.
+  static constexpr int STACK_RESERVE=3072;
   explicit UnoVM(UnoIO& io):io(io){reset();}
   void reset();
   // Stop servo signals without erasing REPL variables or Wi-Fi state.
@@ -85,13 +88,18 @@ private:
   uint16_t byteHigh=0;
   void compactBytes();
   struct Collection {uint16_t refs=0;uint8_t type=0,head=254,len=0,tail=254,owner=0;};
-  static bool collectionRef(uint8_t t){return t==LIST||t==DICT||t==COLMETHOD||t==INSTANCE||t==BOUND_METHOD;}
+  static_assert(BLEOBJ<32,"type sets are 32-bit masks");
+  static bool oneOf(uint8_t t,uint32_t set){return set>>t&1;}
+  static bool collectionRef(uint8_t t){return oneOf(t,1UL<<LIST|1UL<<DICT|1UL<<COLMETHOD|1UL<<INSTANCE|1UL<<BOUND_METHOD);}
   struct Val {
-    union {double n;uint16_t s[4];ByteBlock* bytes;Collection* col;};
+    union {double n;uint32_t raw[2];uint16_t s[4];ByteBlock* bytes;Collection* col;};
     uint32_t tag=0;uint8_t t=NONE,aux=0;
     Val():n(0){} Val(const Val& o):n(0),tag(o.tag),t(o.t),aux(o.aux){copy(o);}
-    void copy(const Val& o){if(collectionRef(o.t)){col=o.col;if(col)++col->refs;}else if(o.t==BYTES||o.t==DGRAM){bytes=o.bytes;if(bytes)++bytes->refs;}else if(o.t==STR||o.t==IPTUP||o.t==ADDR||o.t==ACCEPTED){for(int i=0;i<4;i++)s[i]=o.s[i];}else n=o.n;}
-    void release(){if(collectionRef(t)&&col)--col->refs;else if((t==BYTES||t==DGRAM)&&bytes)--bytes->refs;}
+    // Most values are plain numbers: test once for a pooled object, then copy bits.
+    bool pooled() const{return oneOf(t,1UL<<BYTES|1UL<<DGRAM)||collectionRef(t);}
+    void count(int d){if(collectionRef(t)){if(col)col->refs+=d;}else if(bytes)bytes->refs+=d;}
+    void copy(const Val& o){raw[0]=o.raw[0];raw[1]=o.raw[1];if(pooled())count(1);}
+    void release(){if(pooled())count(-1);}
     ~Val(){release();}
     Val& operator=(const Val& o){if(this!=&o){release();tag=o.tag;t=o.t;aux=o.aux;copy(o);}return *this;}
   };
@@ -150,6 +158,7 @@ private:
   static double decimal(const char*);
   static double powerNumber(double,double);
   bool fail(const char*);
+  bool enterExpr();
   void compactStrings(Val* root=nullptr);
   void maybeCompactStrings(Val* root=nullptr){if(blockDepth==1&&!frameCount&&used>sizeof(strings)*3/4)compactStrings(root);}
   Val scalarString(Val);
@@ -167,7 +176,7 @@ private:
   int blockEnd(int,int);
   Result run(int,int,int,bool);
   Result statement(int&,int,int,bool);
-  Val call(Val,Val*,int);
+  Val call(const Val&,Val*,int); Val callNative(Val,Val*,int); Val decodeBytes(const Val&); Val concat(const Val&,const Val&);
   Val member(Val,const char*);
   Val functionCall(int,Val*,int);
   bool defineFunction(int,int,int,const char*,uint8_t,int&);
@@ -185,7 +194,7 @@ private:
     UnoVM& m; const char* p;
     Parser(UnoVM& m,const char* p):m(m),p(p){}
     Val expr(bool=true); Val logicOr(bool); Val logicAnd(bool); Val logicNot(bool);
-    Val comparison(bool); Val sum(bool); Val product(bool); Val unary(bool); Val power(bool); Val atom(bool);
+    Val comparison(bool); Val sum(bool); Val product(bool); Val unary(bool); Val power(bool); Val atom(bool); Val literal(bool);
     bool hasComprehension(char) const; Val comprehension(bool,bool);
     Val calc(const Val&,const Val&,const char*); Val compare(const Val&,const Val&,const char*);
   };

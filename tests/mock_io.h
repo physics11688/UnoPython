@@ -9,6 +9,7 @@
 struct Mock:UnoIO{
  std::string out;int pins[20]={},modes[20]={},duties[20]={};uint32_t time=0;bool connected=false,stopped=false;int calls=0,interruptAfter=-1;
  void text(const char* s)override{out+=s;} void number(double v,bool f)override{std::ostringstream s;if(f){s<<v;if(std::isfinite(v)&&std::trunc(v)==v&&s.str().find_first_of("eE.")==std::string::npos)s<<".0";}else s<<(int32_t)v;out+=s.str();}
+ int stackChecks=0,stackLimit=-1;bool stackLow()override{return stackLimit>=0&&stackChecks++>=stackLimit;}
  bool interrupted()override{return stopped||(interruptAfter>=0&&++calls>=interruptAfter);} void pause(uint32_t n)override{time+=n;} uint32_t ticks()override{return time;}
  void mode(int p,int m)override{modes[p]=m;} int read(int p)override{return pins[p];} void write(int p,int v)override{pins[p]=v;}
  int adc(int)override{return 32768;} void pwm(int p,int d)override{duties[p]=d;}

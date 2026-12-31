@@ -277,5 +277,11 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  test("print(1e-999,0e999,1e300>1e299,1.234567e1>12)","0.0 0.0 True True\n");
  test("import math\nprint(math.sin(0),math.cos(0),math.sqrt(9),math.floor(-1.1),math.ceil(-1.1))","0.0 1.0 3.0 -2 -1\n");
  vm.reset();
+ // Run out of stack at every nesting check in turn: always a clean error, and
+ // the same VM then runs the program correctly.
+ {const char* nested="class C:\n    def __init__(self,n):\n        self.n=n\n    def add(self,v):\n        return [self.n,-(v**2)]\ndef f(x):\n    for i in range(2):\n        if not (x<0):\n            x+=C(i).add(x)[0]\n    return {'a':(x+1)}\nprint(f(1)['a'],[j*2 for j in range(3) if (j)])\n";
+  int limit=0;for(;;limit++){char source[UnoVM::SOURCE];strcpy(source,nested);io.out.clear();io.stackChecks=0;io.stackLimit=limit;bool ok=vm.execute(source);io.stackLimit=-1;
+   if(ok)break;assert(strstr(vm.error(),"not enough memory"));test(nested,"3 [2, 4]\n");}
+  assert(limit>20);}
  std::cout<<count<<" tests passed; UnoVM sizeof on host = "<<sizeof(UnoVM)<<" bytes\n";
 }

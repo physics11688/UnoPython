@@ -11,12 +11,15 @@
 #elif UNO_BLE
 #include <ArduinoBLE.h>
 #endif
-#include <EEPROM.h>
+#include <DataFlashBlockDevice.h>
 #include <Wire.h>
 #include <SPI.h>
 #include <Servo.h>
 #include <string.h>
 #include "UnoVM.h"
+#include "UnoStore.h"
+
+extern "C" void* _sbrk(int);
 
 static volatile bool irqPending[2]={false,false};
 static void irq2(){irqPending[0]=true;}
@@ -55,6 +58,8 @@ class BoardIO : public UnoIO {
 #endif
 public:
   bool stopped=false;
+  // The heap grows up towards the stack and nothing traps an overlap on this board.
+  bool stackLow() override {return (char*)__builtin_frame_address(0)-(char*)_sbrk(0)<UnoVM::STACK_RESERVE;}
   void radioTick(){
 #if UNO_BLE
     pollRadio();
@@ -186,13 +191,13 @@ static UnoVM vm(hw);
 static char program[UnoVM::SOURCE], input[UnoVM::MAXLINE];
 static size_t programLen=0,inputLen=0;
 static bool paste=false,overflow=false,pasteError=false,previousCR=false;
-static constexpr int HEADER=12;
-static uint32_t checksum(const char* p,size_t n){uint32_t h=2166136261UL;for(size_t i=0;i<n;i++){h^=(uint8_t)p[i];h*=16777619UL;}return h;}
-static uint32_t read32(int a){uint32_t v=0;for(int i=0;i<4;i++)v|=(uint32_t)EEPROM.read(a+i)<<(8*i);return v;}
-static void write32(int a,uint32_t v){for(int i=0;i<4;i++)EEPROM.update(a+i,(uint8_t)(v>>(8*i)));}
-static const uint32_t MAGIC=0x31595055UL;
-static bool loadProgram(){if(EEPROM.length()<HEADER+UnoVM::SOURCE||read32(0)!=MAGIC)return false;uint32_t n=read32(4);if(!n||n>=UnoVM::SOURCE)return false;uint32_t h=2166136261UL;for(uint32_t i=0;i<n;i++){uint8_t b=EEPROM.read(HEADER+i);if(!b)return false;h^=b;h*=16777619UL;}if(h!=read32(8))return false;for(uint32_t i=0;i<n;i++)program[i]=(char)EEPROM.read(HEADER+i);program[n]=0;programLen=n;return true;}
-static void saveProgram(){if(!programLen){Serial.println("No program. Use :paste first.");return;}if(EEPROM.length()<HEADER+UnoVM::SOURCE){Serial.println("EEPROM too small");return;}write32(0,0);for(size_t i=0;i<programLen;i++)EEPROM.update(HEADER+i,(uint8_t)program[i]);write32(4,programLen);write32(8,checksum(program,programLen));write32(0,MAGIC);Serial.println("Saved main.py (plaintext in EEPROM)");}
+static UnoStore<DataFlashBlockDevice> store(DataFlashBlockDevice::getInstance());
+static bool loadProgram(){return store.load(program,sizeof(program),programLen);}
+static void saveProgram(){
+  if(!programLen){Serial.println("No program. Use :paste first.");return;}
+  if(store.save(program,programLen)==store.FAILED)Serial.println("Save failed; the previously saved program is kept");
+  else Serial.println("Saved main.py (plaintext in EEPROM)");
+}
 static bool runSource(char* source,bool interactive){hw.stopped=false;bool ok=vm.execute(source,interactive);if(!ok){Serial.print("Error at line ");Serial.print(vm.errorLine());Serial.print(": ");Serial.println(vm.error());}if(hw.stopped)vm.stopOutputs();hw.stopped=false;if(!interactive)Serial.println(ok?"[OK]":"[ERROR]");return ok;}
 static void prompt(){Serial.print(paste?"... ":">>> ");}
 static void help(){Serial.println("UnoPython 0.12 | :paste :end :store :run :save :load :erase :reset :list :help");Serial.println("Paste: :end or Ctrl+D runs, :store keeps without running; Ctrl+C stops.");Serial.println("Saved main.py runs at boot unless serial input is received during the 2 s startup window.");}
@@ -217,7 +222,7 @@ static void lineReceived(){input[inputLen]=0;if(overflow){Serial.println("Line t
   else if(!strcmp(input,":run")){if(programLen)runSource(program,false);else Serial.println("No program");}
   else if(!strcmp(input,":save"))saveProgram();
   else if(!strcmp(input,":load"))Serial.println(loadProgram()?"Loaded main.py; use :run":"No valid saved program");
-  else if(!strcmp(input,":erase")){write32(0,0);Serial.println("Saved program disabled (not securely wiped)");}
+  else if(!strcmp(input,":erase"))Serial.println(store.erase()?"Saved program disabled (not securely wiped)":"Erase failed");
   else if(!strcmp(input,":list")){Serial.print(program);if(!programLen)Serial.println("No program");}
   else if(!strcmp(input,":reset")){vm.reset();Serial.println("VM variables, sockets, servos and BLE cleared; other pins and Wi-Fi unchanged");}
   else if(!strcmp(input,":help"))help();else Serial.println("Unknown command; :help");
