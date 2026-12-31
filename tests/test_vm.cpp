@@ -49,7 +49,7 @@ struct Mock:UnoIO{
 
 
 };
-int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const char* expected,bool interactive=false){char b[UnoVM::SOURCE];strcpy(b,code);io.out.clear();if(!vm.execute(b,interactive)){std::cerr<<"Unexpected error line "<<vm.errorLine()<<": "<<vm.error()<<"\n"<<code;abort();}if(io.out!=expected){std::cerr<<"Expected: "<<expected<<"Actual: "<<io.out;abort();}count++;};auto error=[&](const char* code,const char* expected){char b[UnoVM::SOURCE];strcpy(b,code);if(vm.execute(b)||!strstr(vm.error(),expected)){std::cerr<<"Expected error "<<expected<<" got "<<(vm.error()?vm.error():"none")<<"\n"<<code;abort();}count++;};
+int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const char* expected,bool interactive=false){char b[UnoVM::SOURCE];strcpy(b,code);io.out.clear();if(!vm.execute(b,interactive)){std::cerr<<"Unexpected error line "<<vm.errorLine()<<": "<<vm.error()<<"\n"<<code;abort();}assert(!strcmp(b,code));if(io.out!=expected){std::cerr<<"Expected: "<<expected<<"Actual: "<<io.out;abort();}count++;};auto error=[&](const char* code,const char* expected){char b[UnoVM::SOURCE];strcpy(b,code);if(vm.execute(b)||!strstr(vm.error(),expected)){std::cerr<<"Expected error "<<expected<<" got "<<(vm.error()?vm.error():"none")<<"\n"<<code;abort();}assert(!strcmp(b,code));count++;};
  test("print(2+3*4, -2**2, 2**3**2, 7/2, -7//3, -7%3)","14 -4 512 3.5 -3 2\n");
  test("print(1 < 2 < 3, 3 < 2 < missing, False and missing(), True or missing(), not 2==2)","True False False True False\n");
  test("x=0\nfor i in range(1,6):\n    if i==2:\n        continue\n    elif i==4:\n        break\n    else:\n        x+=i\nprint(x)","4\n");
@@ -205,6 +205,10 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  test("print(s,x['key'][0],ips[1],enc())","unique-499 kept 255.255.255.0 b'hello'\n");
  test("def f():\n    return 'old'\na=[f]\nprint(a[0]())","old\n");
  error("def f():\n    return 'new'\na[0]()","only valid in its source run");
+ test("print('x#y') #comment\r\n# only comment\r\n\r\nprint('z')  \r\n","x#y\nz\n");
+ error("print('good') # preserve this\n\tbad","spaces for indentation");
+ char repeat[]="print('same#') # trailing comment\r\n";
+ io.out.clear();assert(vm.execute(repeat)&&vm.execute(repeat));assert(io.out=="same#\nsame#\n");assert(!strcmp(repeat,"print('same#') # trailing comment\r\n"));count++;
  vm.reset();
  std::cout<<count<<" tests passed; UnoVM sizeof on host = "<<sizeof(UnoVM)<<" bytes\n";
 }

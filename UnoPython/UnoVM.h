@@ -56,7 +56,7 @@ public:
   static const int SOURCE=2048, MAXLINES=96, MAXLINE=192;
   explicit UnoVM(UnoIO& io):io(io){reset();}
   void reset();
-  bool execute(char* source,bool interactive=false); // modifies source in place
+  bool execute(char* source,bool interactive=false); // temporarily modifies, then restores source
   const char* error() const {return err;}
   int errorLine() const {return errLine;}
 private:
@@ -100,7 +100,7 @@ private:
   void clearServos();
   Val servoCall(int,Val,Val*,int);
   int8_t irqHandlers[2]={-1,-1};bool inIRQ=false;void clearIRQ();void dispatchIRQ();
-  struct Line {uint16_t offset; uint8_t indent; uint8_t num;};
+  struct Line {uint16_t offset,stop; uint8_t indent; uint8_t num;};
   struct Func { uint16_t name,args[4]; uint8_t argc; uint8_t first,end; };
   enum Flow {NORMAL,BREAK,CONTINUE,RETURN,FAILED};
   struct Result { Flow flow; Val value; };
@@ -133,6 +133,7 @@ private:
   bool get(const char*,Val&);
   bool set(const char*,Val);
   bool prepare(char*);
+  void restoreSource();
   int blockEnd(int,int);
   Result run(int,int,int,bool);
   Result statement(int&,int,int,bool);

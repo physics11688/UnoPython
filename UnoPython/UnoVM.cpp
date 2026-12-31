@@ -16,7 +16,7 @@ UnoVM::Val UnoVM::str(const char* s){Val v=val(STR);size_t n=strlen(s)+1;for(uin
 void UnoVM::show(Val v,bool repr,int depth){switch(v.t){case LIST:case DICT:showCollection(v,depth);break;case NONE:io.text("None");break;case BOOL:io.text(v.n?"True":"False");break;case INT:case FLOAT:io.number(v.n,v.t==FLOAT);break;case STR:if(repr)io.text("'");io.text(cstr(v));if(repr)io.text("'");break;case PIN:io.text(v.aux==1?"ADC(":v.aux==2?"PWM(":"Pin(");io.number(v.n,false);io.text(")");break;case SERVO:io.text("<Servo>");break;case WLAN:io.text("<WLAN>");break;case SOCK:io.text("<socket>");break;case RESPONSE:io.text("<HTTP response>");break;case BYTES:{io.text("b'");for(unsigned i=0;i<v.bytes->len;i++){unsigned c=v.bytes->data[i];char b[5];if(c>=32&&c<127&&c!='\\'&&c!='\''){b[0]=(char)c;b[1]=0;}else snprintf(b,sizeof b,"\\x%02x",c);io.text(b);}io.text("'");break;}case ADDR:case ACCEPTED:case DGRAM:io.text("(");show(index(v,0),true);io.text(", ");show(index(v,1),true);io.text(")");break;case IPTUP:io.text("(");for(int i=0;i<4;i++){if(i)io.text(", ");io.text("'");io.text(strings+v.s[i]);io.text("'");}io.text(")");break;default:io.text("<builtin>");}}
 bool UnoVM::identStart(char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||c=='_';}
 bool UnoVM::identChar(char c){return identStart(c)||(c>='0'&&c<='9');}
-void UnoVM::ws(const char*& p){while(*p==' '||*p=='\t')p++;}
+void UnoVM::ws(const char*& p){while(*p==' '||*p=='\t'||*p=='\r')p++;}
 bool UnoVM::word(const char*& p,const char* w){ws(p);size_t n=strlen(w);if(!strncmp(p,w,n)&&!identChar(p[n])){p+=n;return true;}return false;}
 bool UnoVM::symbol(const char*& p,const char* s){ws(p);size_t n=strlen(s);if(!strncmp(p,s,n)){p+=n;return true;}return false;}
 bool UnoVM::identifier(const char*& p,char* out,size_t cap){ws(p);if(!identStart(*p))return false;const char* a=p++;while(identChar(*p))p++;size_t n=p-a;if(n>=cap)return false;memcpy(out,a,n);out[n]=0;return true;}
@@ -89,9 +89,39 @@ UnoVM::Val UnoVM::Parser::atom(bool e){ws(p);Val v=val();if(symbol(p,"[")){if(e)
 UnoVM::Val UnoVM::Parser::calc(Val a,Val b,const char* op){if(!strcmp(op,"+")&&a.t==STR&&b.t==STR){char tmp[192];size_t x=strlen(m.cstr(a)),y=strlen(m.cstr(b));if(x+y>=sizeof(tmp)){m.fail("string too long");return val();}memcpy(tmp,m.cstr(a),x);memcpy(tmp+x,m.cstr(b),y+1);return m.str(tmp);}if(!m.numeric(a)||!m.numeric(b)){m.fail("expected numeric operands");return val();}double x=a.n,y=b.n,z=0;bool f=a.t==FLOAT||b.t==FLOAT;if(!strcmp(op,"+"))z=x+y;else if(!strcmp(op,"-"))z=x-y;else if(!strcmp(op,"*"))z=x*y;else if(!strcmp(op,"**")){z=pow(x,y);f=f||y<0;}else{if(y==0){m.fail("division by zero");return val();}if(!strcmp(op,"/")){z=x/y;f=true;}else if(!strcmp(op,"//"))z=floor(x/y);else z=x-floor(x/y)*y;}if(!isfinite(z)||(!f&&(z<-2147483648.0||z>2147483647.0))){m.fail("numeric result out of range");return val();}return val(f?FLOAT:INT,z);}
 UnoVM::Val UnoVM::Parser::compare(Val a,Val b,const char* op){if(!strcmp(op,"in")||!strcmp(op,"not in")){bool r=m.contains(b,a);return val(BOOL,!strcmp(op,"in")?r:!r);}if((a.t==LIST||a.t==DICT||b.t==LIST||b.t==DICT)&&(!strcmp(op,"==")||!strcmp(op,"!="))){bool r=m.equal(a,b);return val(BOOL,!strcmp(op,"==")?r:!r);}int c=0;bool comparable=true;if(m.numeric(a)&&m.numeric(b))c=a.n<b.n?-1:a.n>b.n?1:0;else if(a.t==STR&&b.t==STR)c=strcmp(m.cstr(a),m.cstr(b));else if(a.t==BYTES&&b.t==BYTES){size_t n=a.bytes->len<b.bytes->len?a.bytes->len:b.bytes->len;c=memcmp(a.bytes->data,b.bytes->data,n);if(!c)c=(int)a.bytes->len-(int)b.bytes->len;}else if(a.t==NONE&&b.t==NONE)c=0;else comparable=false;if(!strcmp(op,"=="))return val(BOOL,comparable&&c==0);if(!strcmp(op,"!="))return val(BOOL,!comparable||c!=0);if(!comparable||a.t==NONE){m.fail("incomparable operands");return val();}return val(BOOL,!strcmp(op,"<")?c<0:!strcmp(op,">")?c>0:!strcmp(op,"<=")?c<=0:c>=0);}
 
-bool UnoVM::prepare(char* source){sourceBase=source;lineCount=0;int physical=0;char* p=source;while(*p){char* start=p;while(*p&&*p!='\n')p++;bool more=*p!=0;if(more)*p++=0;physical++;currentLine=physical;if(physical>255)return fail("maximum 255 physical lines");if(strlen(start)>=MAXLINE)return fail("line too long (191 bytes max)");char* q=start;int indent=0;while(*q==' '){q++;indent++;}if(*q=='\t')return fail("use spaces for indentation");char quote=0;for(char* c=q;*c;c++){if(quote){if(*c=='\\'&&c[1]){c++;continue;}if(*c==quote)quote=0;}else if(*c=='\''||*c=='\"')quote=*c;else if(*c=='#'){*c=0;break;}}size_t n=strlen(q);while(n&&(q[n-1]==' '||q[n-1]=='\t'||q[n-1]=='\r'))q[--n]=0;if(!*q)continue;if(lineCount==MAXLINES)return fail("maximum 96 nonempty lines");lines[lineCount++]={(uint16_t)(q-sourceBase),(uint8_t)indent,(uint8_t)physical};}return true;}
+// One reversible terminator per nonempty line, with the original character
+// packed into the high bits of its offset. Blank/comment-only lines are untouched.
+bool UnoVM::prepare(char* source){
+ sourceBase=source;lineCount=0;int physical=0;char* p=source;
+ while(*p){
+  char* start=p;while(*p&&*p!='\n')p++;char* eol=p;if(*p)p++;
+  physical++;currentLine=physical;
+  if(physical>255)return fail("maximum 255 physical lines");
+  if(eol-start>=MAXLINE)return fail("line too long (191 bytes max)");
+  char* q=start;int indent=0;while(q<eol&&*q==' '){q++;indent++;}
+  if(q<eol&&*q=='\t')return fail("use spaces for indentation");
+  char quote=0;char* stop=eol;
+  for(char* c=q;c<eol;c++){
+   if(quote){if(*c=='\\'&&c+1<eol){c++;continue;}if(*c==quote)quote=0;}
+   else if(*c=='\''||*c=='"')quote=*c;else if(*c=='#'){stop=c;break;}
+  }
+  char* content=q;while(content<stop&&(*content==' '||*content=='\t'||*content=='\r'))content++;
+  if(content==stop)continue;
+  if(lineCount==MAXLINES)return fail("maximum 96 nonempty lines");
+  uint16_t packed=(uint16_t)(stop-sourceBase);
+  if(*stop=='#')packed|=0x8000;else if(*stop=='\n')packed|=0x4000;
+  lines[lineCount++]={(uint16_t)(q-sourceBase),packed,(uint8_t)indent,(uint8_t)physical};
+  *stop=0;
+ }
+ return true;
+}
+void UnoVM::restoreSource(){
+ for(int i=0;i<lineCount;i++){uint16_t stop=lines[i].stop;
+  if(stop&0xc000)sourceBase[stop&0x3fff]=(stop&0x8000)?'#':'\n';
+ }
+}
 int UnoVM::blockEnd(int first,int parent){int j=first;while(j<lineCount&&lines[j].indent>parent)j++;return j;}
-bool UnoVM::execute(char* source,bool interactive){clearIRQ();webId=0;routeCount=0;funcCount=0;compactStrings();if(++runGeneration==0)++runGeneration;webRunning=false;err=nullptr;errLine=0;currentLine=1;exprDepth=blockDepth=0;frameCount=funcCount=0;if(strlen(source)>=SOURCE)return fail("source too large");if(!prepare(source))return false;if(!lineCount)return true;Result r=run(0,lineCount,0,interactive);if(!err&&r.flow!=NORMAL)fail("break/continue/return outside appropriate block");clearIRQ();webId=0;routeCount=0;collect();return !err;}
+bool UnoVM::execute(char* source,bool interactive){clearIRQ();webId=0;routeCount=0;funcCount=0;compactStrings();if(++runGeneration==0)++runGeneration;webRunning=false;err=nullptr;errLine=0;currentLine=1;exprDepth=blockDepth=0;frameCount=funcCount=0;if(strlen(source)>=SOURCE)return fail("source too large");if(!prepare(source)){restoreSource();return false;}if(!lineCount)return true;Result r=run(0,lineCount,0,interactive);if(!err&&r.flow!=NORMAL)fail("break/continue/return outside appropriate block");clearIRQ();webId=0;routeCount=0;collect();restoreSource();return !err;}
 UnoVM::Result UnoVM::run(int first,int last,int indent,bool interactive){if(++blockDepth>12){--blockDepth;fail("block nesting limit");return {FAILED,val()};}Result r={NORMAL,val()};for(int i=first;i<last&&!err;){currentLine=lines[i].num;if(io.interrupted()){fail("KeyboardInterrupt");break;}dispatchIRQ();if(err)break;if(lines[i].indent!=indent){fail("unexpected indentation");break;}r=statement(i,last,indent,interactive);if(r.flow!=NORMAL)break;maybeCompactStrings();}--blockDepth;if(err)r.flow=FAILED;return r;}
 UnoVM::Val UnoVM::functionCall(int index,Val* a,int n){if(index>=funcCount){fail("function is only valid in its source run");return val();}Func& f=funcs[index];if(n!=f.argc){fail("wrong number of function arguments");return val();}if(frameCount>=3){fail("function call depth limit");return val();}int saved=currentLine;Frame& frame=frames[frameCount++];frame.count=0;for(int i=0;i<n;i++)set(strings+f.args[i],a[i]);Result r=run(f.first,f.end,lines[f.first].indent,false);for(auto& g:frame.vars)g=val();frame.count=0;frameCount--;currentLine=saved;if(r.flow==BREAK||r.flow==CONTINUE)fail("loop control outside loop");return r.flow==RETURN?r.value:val();}
 UnoVM::Result UnoVM::statement(int& i,int last,int indent,bool interactive){const int start=i++;const char* p=sourceBase+lines[start].offset;Result ok={NORMAL,val()},bad={FAILED,val()};

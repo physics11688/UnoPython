@@ -80,7 +80,7 @@ public:
 };
 static BoardIO hw;
 static UnoVM vm(hw);
-static char program[UnoVM::SOURCE], work[UnoVM::SOURCE], input[UnoVM::MAXLINE];
+static char program[UnoVM::SOURCE], input[UnoVM::MAXLINE];
 static size_t programLen=0,inputLen=0;
 static bool paste=false,overflow=false,pasteError=false,previousCR=false;
 static constexpr int HEADER=12;
@@ -88,9 +88,9 @@ static uint32_t checksum(const char* p,size_t n){uint32_t h=2166136261UL;for(siz
 static uint32_t read32(int a){uint32_t v=0;for(int i=0;i<4;i++)v|=(uint32_t)EEPROM.read(a+i)<<(8*i);return v;}
 static void write32(int a,uint32_t v){for(int i=0;i<4;i++)EEPROM.update(a+i,(uint8_t)(v>>(8*i)));}
 static const uint32_t MAGIC=0x31595055UL;
-static bool loadProgram(){if(EEPROM.length()<HEADER+UnoVM::SOURCE||read32(0)!=MAGIC)return false;uint32_t n=read32(4);if(!n||n>=UnoVM::SOURCE)return false;for(uint32_t i=0;i<n;i++)work[i]=(char)EEPROM.read(HEADER+i);work[n]=0;if(checksum(work,n)!=read32(8)||strlen(work)!=n)return false;memcpy(program,work,n+1);programLen=n;return true;}
+static bool loadProgram(){if(EEPROM.length()<HEADER+UnoVM::SOURCE||read32(0)!=MAGIC)return false;uint32_t n=read32(4);if(!n||n>=UnoVM::SOURCE)return false;uint32_t h=2166136261UL;for(uint32_t i=0;i<n;i++){uint8_t b=EEPROM.read(HEADER+i);if(!b)return false;h^=b;h*=16777619UL;}if(h!=read32(8))return false;for(uint32_t i=0;i<n;i++)program[i]=(char)EEPROM.read(HEADER+i);program[n]=0;programLen=n;return true;}
 static void saveProgram(){if(!programLen){Serial.println("No program. Use :paste first.");return;}if(EEPROM.length()<HEADER+UnoVM::SOURCE){Serial.println("EEPROM too small");return;}write32(0,0);for(size_t i=0;i<programLen;i++)EEPROM.update(HEADER+i,(uint8_t)program[i]);write32(4,programLen);write32(8,checksum(program,programLen));write32(0,MAGIC);Serial.println("Saved main.py (plaintext in EEPROM)");}
-static void runSource(const char* source,bool interactive){size_t n=strlen(source);memcpy(work,source,n+1);hw.stopped=false;bool ok=vm.execute(work,interactive);if(!ok){Serial.print("Error at line ");Serial.print(vm.errorLine());Serial.print(": ");Serial.println(vm.error());}hw.stopped=false;if(!interactive)Serial.println(ok?"[OK]":"[ERROR]");}
+static void runSource(char* source,bool interactive){hw.stopped=false;bool ok=vm.execute(source,interactive);if(!ok){Serial.print("Error at line ");Serial.print(vm.errorLine());Serial.print(": ");Serial.println(vm.error());}hw.stopped=false;if(!interactive)Serial.println(ok?"[OK]":"[ERROR]");}
 static void prompt(){Serial.print(paste?"... ":">>> ");}
 static void help(){Serial.println("UnoPython 0.7 | :paste :end :store :run :save :load :erase :reset :list :help");Serial.println("Paste: :end or Ctrl+D runs, :store keeps without running; Ctrl+C stops.");Serial.println("Saved main.py runs at boot unless serial input is received during the 2 s startup window.");}
 static void finishPaste(bool run=true){paste=false;if(pasteError){programLen=0;program[0]=0;Serial.println("[ERROR] Paste rejected; upload again.");}else{program[programLen]=0;if(run)runSource(program,false);else Serial.println("[STORED]");}pasteError=false;prompt();}
