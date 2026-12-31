@@ -26,9 +26,10 @@ UnoVM::Val UnoVM::slice(const Val& seq,const Val& first,const Val& last,const Va
 // This prevents evaluating an expression containing its not-yet-bound loop variable.
 bool UnoVM::Parser::hasComprehension(char close)const{
  int depth=0;char quote=0;const char* q=p;
- for(;*q;q++){
+ for(;*q&&*q!='\n';q++){
   char c=*q;
-  if(quote){if(c=='\\'&&q[1])q++;else if(c==quote)quote=0;continue;}
+  if(quote){if(c=='\\'&&q[1]&&q[1]!='\n')q++;else if(c==quote)quote=0;continue;}
+  if(c=='#')return false;
   if(c=='\''||c=='"'){quote=c;continue;}
   if(c=='('||c=='['||c=='{'){depth++;continue;}
   if(c==')'||c==']'||c=='}'){if(!depth)return false;depth--;continue;}
@@ -133,7 +134,7 @@ UnoVM::Result UnoVM::tryStatement(int& i,int last,int indent,const char* p){
    int kind=E_ANY;char alias[24]={};
    if(!symbol(q,":")){char name[24];identifier(q,name,sizeof name);kind=exceptionKind(name);if(word(q,"as"))identifier(q,alias,sizeof alias);}
    if(kind==E_ANY||kind==errKind){
-    const char* message=err;err=nullptr;errLine=0;currentLine=lineNumbers[j];
+    const char* message=err;err=nullptr;errLine=0;currentLine=j;
     if(*alias){Val v=str(message);if(err||!set(alias,v)){result=failure();break;}}
     int end=blockEnd(j+1,indent);result=run(j+1,end,lines[j+1].indent(),false);break;
    }

@@ -78,13 +78,19 @@ struct UnoIO {
 class UnoVM {
 public:
   static const int SOURCE=2048, MAXLINES=96, MAXLINE=192;
+  // Longer programs run where they are stored, for example in Flash. They borrow
+  // room for their line table, four bytes per line that holds code.
+  static const int LONG_SOURCE=16384, LONG_LINES=500;
   // Room one more block or function may need, with the library code below it.
   static constexpr int STACK_RESERVE=3072;
   explicit UnoVM(UnoIO& io):io(io){reset();}
   void reset();
   // Stop servo signals without erasing REPL variables or Wi-Fi state.
   void stopOutputs(){clearServos();stopTone();}
-  bool execute(char* source,bool interactive=false); // temporarily modifies, then restores source
+  bool execute(const char* source,bool interactive=false); // only reads source
+  bool executeLong(const char* source,uint32_t* table,int entries);
+  // Lines that hold code, stopping once there are more than limit.
+  static int codeLines(const char* source,int limit);
   struct MemoryUsage {uint16_t strings,peakStrings,bytes,peakBytes;uint8_t cells,peakCells;};
   MemoryUsage memoryUsage() const{return {used,stringPeak,byteHigh,bytePeak,cellCount,cellPeak};}
   void reportMemory();
@@ -195,27 +201,30 @@ private:
   bool color(const Val*,int n,uint8_t out[3]);
   bool syncClock();uint32_t clockNow();
   int8_t irqHandlers[2]={-1,-1};bool inIRQ=false;void clearIRQ();void dispatchIRQ();
-  // 2048-byte source, 191-byte lines. Four bytes contain both offsets,
-  // indentation and terminator kind; physical line numbers remain separate.
+  // Four bytes describe a line of code: where it starts, its indentation and the
+  // line after its block. A line ends at \n, # or NUL, so the source stays as it is.
   struct Line {
     uint32_t bits;
-    uint16_t offset() const{return bits&0x7ffu;}
-    uint16_t stop() const{return ((bits>>11)&0x7ffu)|((bits>>16)&0xc000u);}
-    uint8_t indent() const{return (bits>>22)&255u;}
+    uint16_t offset() const{return bits&0x7fffu;}
+    uint8_t indent() const{return (bits>>15)&255u;}
+    int block() const{return bits>>23;}
+    void setBlock(int line){bits=(bits&0x7fffffu)|(uint32_t(line)<<23);}
   };
-  static_assert(SOURCE==2048 && MAXLINE<=256,"packed line range");
-  struct Func { uint16_t name,args[4]; uint8_t argc; uint8_t first,end,owner; };
+  static_assert(LONG_SOURCE<=32768 && LONG_LINES<512 && MAXLINE<=256,"packed line range");
+  struct Func { uint16_t name,args[4]; uint8_t argc,owner; uint16_t first,end; };
   enum Flow {NORMAL,BREAK,CONTINUE,RETURN,FAILED};
   struct Result { Flow flow; Val value; };
   struct Frame {Val vars[8]; uint16_t names[8]; uint8_t count;};
   UnoIO& io;
-  Val globals[24]; uint16_t globalNames[24]; uint8_t globalCount;
+  static constexpr int GLOBALS=40, FUNCS=16, FUNC_ID=100; // a function is NATIVE FUNC_ID+index
+  static_assert(FUNC_ID+FUNCS<=M_SQRT,"function numbers");
+  Val globals[GLOBALS]; uint16_t globalNames[GLOBALS]; uint8_t globalCount;
   Frame frames[3]; uint8_t frameCount;
-  Line lines[MAXLINES]; uint8_t lineNumbers[MAXLINES], blockStops[MAXLINES]; char* sourceBase=nullptr; int lineCount;
-  Func funcs[6]; uint8_t funcCount; uint32_t runGeneration=0;
+  Line ownLines[MAXLINES]; Line* lines=ownLines; const char* sourceBase=nullptr; int lineCount=0;
+  Func funcs[FUNCS]; uint8_t funcCount; uint32_t runGeneration=0;
   struct ClassDef {uint16_t name; uint8_t base;};
   ClassDef classes[3];uint8_t classCount=0;
-  char strings[1792]; uint16_t used,stringPeak=0;
+  char strings[2048]; uint16_t used,stringPeak=0;
   uint16_t stringCache[16]; void clearStringCache();
   enum ErrKind:uint8_t {E_RUNTIME,E_VALUE,E_TYPE,E_INDEX,E_KEY,E_NAME,E_ZERO,E_OVERFLOW,E_IO,E_INTERRUPT,E_ANY};
   const char* err; int errLine, currentLine, exprDepth, blockDepth;ErrKind errKind=E_RUNTIME;
@@ -252,8 +261,9 @@ private:
   bool get(const char*,Val&);
   Val* variableSlot(const char*);
   bool set(const char*,Val);
-  bool prepare(char*);
-  void restoreSource();
+  bool prepare(const char*,int entries);
+  bool execute(const char*,Line* table,int entries,size_t limit,bool interactive);
+  int physicalLine(int) const;
   int blockEnd(int,int);
   Result run(int,int,int,bool);
   Result statement(int&,int,int,bool);

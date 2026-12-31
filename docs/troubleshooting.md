@@ -20,7 +20,7 @@
 | `unknown module` | 内蔵モジュールのみ。PC用Pythonパッケージはそのままでは使えない |
 | `variable table full` / `string pool full` | [容量制約](python.md)を確認、短いコードに分ける。必要なら `:reset` |
 | `collection pool full` 等 | リスト・辞書・インスタンス共用容量を確認。値を増やし続けず、測定ごとに整理 |
-| `Line too long` / `Program too large` | 1行191B、全体2047B、有効行96以下。Pythonの複数行式は未対応 |
+| `Line too long` / `Program too large` | 1行191B、全体2047B、有効行96以下（UnoOSでは16,383B、500行）。Pythonの複数行式は未対応 |
 | `not enough memory for this nesting` | 関数・ブロック・かっこの入れ子に対してSRAMの残りが不足。式を分けて変数に入れる、呼び出しを浅くする |
 | `Save failed` | 保存領域への書き込みに失敗。1つ前の保存内容は残る。もう一度 `:save` |
 | `KeyboardInterrupt` | Ctrl+Cによる停止。データは一部残る場合あり |

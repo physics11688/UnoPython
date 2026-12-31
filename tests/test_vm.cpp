@@ -1,3 +1,4 @@
+#include <sys/mman.h>
 #include "mock_io.h"
 int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const char* expected,bool interactive=false){char b[UnoVM::SOURCE];strcpy(b,code);io.out.clear();if(!vm.execute(b,interactive)){std::cerr<<"Unexpected error line "<<vm.errorLine()<<": "<<vm.error()<<"\n"<<code;abort();}assert(!strcmp(b,code));if(io.out!=expected){std::cerr<<"Expected: "<<expected<<"Actual: "<<io.out;abort();}count++;};auto error=[&](const char* code,const char* expected){char b[UnoVM::SOURCE];strcpy(b,code);if(vm.execute(b)||!strstr(vm.error(),expected)){std::cerr<<"Expected error "<<expected<<" got "<<(vm.error()?vm.error():"none")<<"\n"<<code;abort();}assert(!strcmp(b,code));count++;};
  test("print(2+3*4, -2**2, 2**3**2, 7/2, -7//3, -7%3)","14 -4 512 3.5 -3 2\n");
@@ -363,7 +364,7 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  // Copy shares nested values as before but not the outer dictionary/list.
  vm.reset();
  test("a=[1,[2],3]\nb=list(a)\nb[0]=9\nb[1].append(4)\nd={'a':a,'b':b}\ne=dict(d)\ne['a']=[5]\nprint(a,b,e['a'],d['a'])","[1, [2, 4], 3] [9, [2, 4], 3] [5] [1, [2, 4], 3]\n");
- // Packed physical-line metadata: exact source restoration at 2047 bytes and
+ // Packed line table: an unchanged source of 2047 bytes and
  // branch targets through comments, CRLF, blank lines, and deepest valid lines.
  vm.reset();
  {std::string source="#"+std::string(189,'a')+"\n";for(int i=0;i<9;i++)source+="#"+std::string(189,'b')+"\n";
@@ -371,6 +372,21 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
   size_t rest=2047-source.size();assert(rest>1&&rest<192);source+="#"+std::string(rest-1,'c');
   assert(source.size()==2047);test(source.c_str(),"7\n");}
  test("x=0\nfor i in range(10):\n    if i%2==0:\n        x+=i\n    elif i%3==0:\n        x-=i\n    else:\n        x+=1\nprint(x)","11\n");
+ // Long programs only need a table for their lines. The source is never written:
+ // here it lies in read-only memory. Error lines count comments and blank lines.
+ vm.reset();
+ {std::string source="t=0\n";for(int i=0;i<230;i++)source+="t+=1  # it's [1\n\n";
+  for(int i=0;i<16;i++)source+="def f"+std::to_string(i)+"(x):\n    if x>1: # deep\n        return x+"+std::to_string(i)+"\n    return 0\n";
+  char* page=(char*)mmap(nullptr,UnoVM::LONG_SOURCE+1,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);assert(page!=MAP_FAILED);
+  uint32_t table[512];auto run=[&](const std::string& text){assert(text.size()<=size_t(UnoVM::LONG_SOURCE));mprotect(page,UnoVM::LONG_SOURCE+1,PROT_READ|PROT_WRITE);strcpy(page,text.c_str());mprotect(page,UnoVM::LONG_SOURCE+1,PROT_READ);io.out.clear();return vm.executeLong(page,table,512);};
+  assert(run(source+"print(t,f15(4),f0(1))\n")&&io.out=="230 19 0\n");
+  assert(!run(source+"print(t)\n\nprint(nope) # x")&&!strcmp(vm.error(),"unknown name")&&vm.errorLine()==528);
+  assert(!run(source+"def f16():\n    pass")&&strstr(vm.error(),"function table full"));
+  source.clear();for(int i=0;i<500;i++)source+="pass\n";assert(run(source));assert(!run(source+"pass")&&strstr(vm.error(),"500 nonempty")&&vm.errorLine()==501);
+  assert(run(std::string("#")+std::string(150,'c')+"\n"+std::string(16000,'\n')+"print(7)")&&io.out=="7\n");
+  assert(!run(std::string(UnoVM::LONG_SOURCE,'\n'))&&strstr(vm.error(),"too large"));
+  assert(UnoVM::codeLines("a\n\n # x\nb # '\n'#'\n",96)==3&&UnoVM::codeLines(source.c_str(),96)==97);
+  munmap(page,UnoVM::LONG_SOURCE+1);test("print(8)","8\n");}
  // Literal bytes reuse must not alias mutable NeoPixel buffers.
  vm.reset();test("from neopixel import NeoPixel\na=b'abc'\nn=NeoPixel(6,1)\nn[0]=(97,98,99)\nb=b'abc'\nn[0]=(1,2,3)\nprint(a,b,n[0])","b'abc' b'abc' [1, 2, 3]\n");
  vm.reset();test("b=b'abc'\nfor i in range(1000):\n    b=b'abc'\na=[1,2,3]\nprint(len(a))","3\n");auto mem=vm.memoryUsage();assert(mem.peakBytes==3&&mem.peakCells>=3&&mem.peakCells<=64);

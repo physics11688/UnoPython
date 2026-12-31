@@ -20,7 +20,7 @@ bool UnoVM::defineFunction(int head,int last,int indent,const char* p,uint8_t ow
  if(stop==head+1||stop>last)return fail("expected indented block");
  f.first=head+1;f.end=stop;next=stop;
  for(int j=0;j<funcCount;j++)if(funcs[j].name==f.name&&funcs[j].owner==owner){funcs[j]=f;return true;}
- if(funcCount==6)return fail("function table full");
+ if(funcCount==FUNCS)return fail("function table full");
  funcs[funcCount++]=f;return true;
 }
 UnoVM::Result UnoVM::classStatement(int& i,int last,int indent,const char* p){
@@ -43,7 +43,7 @@ UnoVM::Result UnoVM::classStatement(int& i,int last,int indent,const char* p){
  int id=classCount++;classes[id]={cname.s[0],base};
  int bodyIndent=lines[i].indent();
  for(int j=i;j<stop;){
-  currentLine=lineNumbers[j];
+  currentLine=j;
   if(lines[j].indent()!=bodyIndent)return failure("unexpected class indentation");
   const char* q=sourceBase+lines[j].offset();
   if(word(q,"def")){int next;if(!defineFunction(j,stop,bodyIndent,q,(uint8_t)(id+1),next))return failure();j=next;}
@@ -72,7 +72,7 @@ UnoVM::Val UnoVM::objectMember(Val v,const char* name){
  }
  int fn=findMethod(c,name);
  if(fn<0)return failed("unknown object attribute");
- if(v.t==CLASS){Val method=val(NATIVE,100+fn);method.setTag(runGeneration);return method;}
+ if(v.t==CLASS){Val method=val(NATIVE,FUNC_ID+fn);method.setTag(runGeneration);return method;}
  v.t=BOUND_METHOD;v.aux=(uint8_t)fn;return v;
 }
 bool UnoVM::putAttribute(Val v,const char* name,Val item){
