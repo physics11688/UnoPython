@@ -15,3 +15,9 @@
 #ifndef UNOPYTHON_SMALL_MATH
 #define UNOPYTHON_SMALL_MATH 0
 #endif
+
+// Experimental direct connectivity-firmware command adapter. The conservative
+// Arduino WiFiS3-object backend remains available for real-hardware comparison.
+#ifndef UNOPYTHON_DIRECT_WIFI
+#define UNOPYTHON_DIRECT_WIFI 0
+#endif

@@ -1,6 +1,7 @@
 name: Verify UnoPython
 on:
   push:
+    branches-ignore: [direct-radio-v011]
   pull_request:
   workflow_dispatch:
 permissions:

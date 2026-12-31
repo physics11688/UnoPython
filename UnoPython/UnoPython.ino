@@ -1,6 +1,8 @@
 #include <Arduino.h>
 #include "UnoConfig.h"
-#if UNO_WIFI
+#if UNO_WIFI && UNOPYTHON_DIRECT_WIFI
+#include "UnoArduinoRadio.h"
+#elif UNO_WIFI
 #include <WiFiS3.h>
 #include <WiFiSSLClient.h>
 #endif
@@ -19,7 +21,10 @@ static void irq2(){irqPending[0]=true;}
 static void irq3(){irqPending[1]=true;}
 class BoardIO : public UnoIO {
   Servo servoChannels[4];
-#if UNO_WIFI
+#if UNO_WIFI && UNOPYTHON_DIRECT_WIFI
+  UnoArduinoRadio radioPort;
+  UnoDirectWifi radio{radioPort};
+#elif UNO_WIFI
   WiFiClient clients[4];
   WiFiSSLClient tls;
   int tlsSlot=-1;
@@ -34,7 +39,7 @@ class BoardIO : public UnoIO {
 #endif
   bool wireReady=false,spiReady=false,uartReady=false;
   uint32_t spiRate=1000000;uint8_t spiMode=SPI_MODE0;
- #if UNO_WIFI
+ #if UNO_WIFI && !UNOPYTHON_DIRECT_WIFI
   WiFiClient& client(int slot){return slot==tlsSlot?static_cast<WiFiClient&>(tls):clients[slot];}
   WiFiServer server;
   WiFiUDP udp;
@@ -95,7 +100,17 @@ public:
   int bleRead(uint8_t* p,size_t n) override {BLE.poll();if(!bleRx.written())return 0;return bleRx.readValue(p,(int)n);}
   bool bleWrite(const uint8_t* p,size_t n) override {return bleTx.writeValue(p,(int)n)!=0;}
 #endif
-#if UNO_WIFI
+#if UNO_WIFI && UNOPYTHON_DIRECT_WIFI
+  bool wifiStartAP(const char* s,const char* p) override {return !radioBusy()&&radio.wifiStartAP(s,p);}
+  void wifiStopAP() override {if(!radioBusy())radio.wifiStopAP();}
+  bool wifiAPRunning() override {return !radioBusy()&&radio.wifiAPRunning();}
+  bool wifiAPHasClient() override {return !radioBusy()&&radio.wifiAPHasClient();}
+  bool wifiConnect(const char* s,const char* p) override {return !radioBusy()&&radio.wifiConnect(s,p);}
+  void wifiDisconnect() override {if(!radioBusy())radio.wifiDisconnect();}
+  bool wifiConnected() override {return !radioBusy()&&radio.wifiConnected();}
+  void wifiConfig(uint8_t out[4][4]) override {if(radioBusy())memset(out,0,16);else radio.wifiConfig(out);}
+  bool tlsConnect(int slot,const char* host,uint16_t port) override {return !radioBusy()&&radio.netConnect(slot,host,port,true);}
+#elif UNO_WIFI
   bool wifiStartAP(const char* s,const char* p) override {if(radioBusy())return false;WiFi.setTimeout(10000);int r=WiFi.beginAP(s,p);return r==WL_AP_LISTENING||r==WL_AP_CONNECTED;}
   void wifiStopAP() override {WiFi.end();}
   bool wifiAPRunning() override {if(radioBusy())return false;int s=WiFi.status();return s==WL_AP_LISTENING||s==WL_AP_CONNECTED;}
@@ -125,7 +140,17 @@ public:
   bool irqAttach(int pin,int mode) override {if(pin!=2&&pin!=3)return false;detachInterrupt(digitalPinToInterrupt(pin));noInterrupts();irqPending[pin-2]=false;interrupts();attachInterrupt(digitalPinToInterrupt(pin),pin==2?irq2:irq3,mode==1?RISING:mode==2?FALLING:CHANGE);return true;}
   void irqDetach(int pin) override {if(pin!=2&&pin!=3)return;detachInterrupt(digitalPinToInterrupt(pin));noInterrupts();irqPending[pin-2]=false;interrupts();}
   bool irqTake(int pin) override {noInterrupts();bool b=irqPending[pin-2];irqPending[pin-2]=false;interrupts();return b;}
-#if UNO_WIFI
+#if UNO_WIFI && UNOPYTHON_DIRECT_WIFI
+  bool netConnect(int slot,const char* host,uint16_t port) override {return !radioBusy()&&radio.netConnect(slot,host,port);}
+  bool netListen(int slot,uint16_t port) override {return !radioBusy()&&radio.netListen(slot,port);}
+  int netAccept(int l,int c,uint8_t ip[4],uint16_t& port) override {return radioBusy()?-1:radio.netAccept(l,c,ip,port);}
+  bool netBindUDP(int slot,uint16_t port) override {return !radioBusy()&&radio.netBindUDP(slot,port);}
+  int netSend(int slot,const uint8_t* p,size_t n) override {return radioBusy()?-1:radio.netSend(slot,p,n);}
+  int netRead(int slot,uint8_t* p,size_t n) override {return radioBusy()?-1:radio.netRead(slot,p,n);}
+  int netSendTo(int slot,const char* host,uint16_t port,const uint8_t* p,size_t n) override {return radioBusy()?-1:radio.netSendTo(slot,host,port,p,n);}
+  int netRecvFrom(int slot,uint8_t* p,size_t n,uint8_t ip[4],uint16_t& port) override {return radioBusy()?-1:radio.netRecvFrom(slot,p,n,ip,port);}
+  void netClose(int slot) override {if(!radioBusy())radio.netClose(slot);}
+#elif UNO_WIFI
   bool netConnect(int slot,const char* host,uint16_t port) override {clients[slot].setConnectionTimeout(5000);return clients[slot].connect(host,port)==1;}
   bool netListen(int slot,uint16_t port) override {if(listener!=-1)return false;server.begin(port);if(!server)return false;listener=slot;return true;}
   int netAccept(int l,int c,uint8_t ip[4],uint16_t& port) override {if(l!=listener)return -1;WiFiClient incoming=server.accept();if(!incoming)return -2;clients[c]=incoming;IPAddress a=clients[c].remoteIP();for(int i=0;i<4;i++)ip[i]=a[i];port=clients[c].remotePort();return 1;}
