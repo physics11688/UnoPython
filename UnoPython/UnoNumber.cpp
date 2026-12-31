@@ -49,3 +49,23 @@ double UnoVM::powerNumber(double x,double y){
  return pow(x,y);
 #endif
 }
+
+#if UNOPYTHON_SMALL_MATH
+// Sine (turn 0) and cosine (turn 1). The library versions need tables for
+// reducing huge angles; this is a fraction of their size and, being double
+// precision, also more accurate than their float versions.
+double UnoVM::sine(double x,int turn){
+ if(!isfinite(x))return NAN;
+ // Angles this large carry no useful phase; only bring them into range.
+ while(fabs(x)>1e9)x-=floor(x/6.283185307179586)*6.283185307179586;
+ double k=floor(x*0.6366197723675814+0.5);
+ double r=(x-k*1.57079632673412561417)-k*6.07710050650619224932e-11,z=r*r;
+ turn+=(int)k;
+ static const double S[]={1.58969099521155010221e-10,-2.50507602534068634195e-08,2.75573137070700676789e-06,-1.98412698298579493134e-04,8.33333333332248946124e-03,-1.66666666666666324348e-01,1};
+ static const double C[]={-1.13596475577881948265e-11,2.08757232129817482790e-09,-2.75573143513906633035e-07,2.48015872894767294178e-05,-1.38888888888741095749e-03,4.16666666666666019037e-02,-0.5,1};
+ const bool cosine=turn&1;const double* c=cosine?C:S;
+ double y=0;for(int i=cosine?8:7;i;i--)y=y*z+*c++;
+ if(!cosine)y*=r;
+ return turn&2?-y:y;
+}
+#endif

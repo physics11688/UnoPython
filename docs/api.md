@@ -191,6 +191,7 @@ Wi-Fi版または併用版が必要です。STAは既存のルーターへ接続
 | `w.active()` | 論理的な有効状態（bool） |
 | `w.active(True/False)` | 有効化/切断・無効化 |
 | `w.connect(ssid[, password])` | STA同期接続、失敗はエラー |
+| `w.connect()` | UnoOS統合版のみ。ボードに登録したWi-Fiへ接続。未登録は `no saved Wi-Fi settings` |
 | `w.start_ap(ssid, password)` | AP開始（ASCII、SSID最大32B、パスワード8〜63B） |
 | `w.disconnect()` | STA切断またはAP停止 |
 | `w.isconnected()` | STAの接続状態、APでは接続中の端末がいるか |

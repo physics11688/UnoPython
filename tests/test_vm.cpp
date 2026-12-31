@@ -145,6 +145,11 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  error("int('1.5')","invalid numeric");error("float('nan')","invalid numeric");error("int('2147483648')","overflow");error("float('1e999')","out of range");
  test("print(min([3,2,5]),max(1,4,3),min(True,0),max([1,2.5]))","2 4 0 2.5\n");
  error("min([])","empty");error("max(3,'a')","numeric");
+#if UNOPYTHON_SMALL_MATH
+ for(int i=-200000;i<=200000;i++){double x=i*0.0137;assert(fabs(UnoVM::sine(x,0)-sin(x))<1e-12&&fabs(UnoVM::sine(x,1)-cos(x))<1e-12);}
+ for(double x=1;x<1e308;x*=7){double s=UnoVM::sine(x,0),c=UnoVM::sine(-x,1);assert(fabs(s)<=1.0000001&&fabs(c)<=1.0000001);}
+ assert(UnoVM::sine(INFINITY,0)!=UnoVM::sine(INFINITY,0));
+#endif
  test("import math as m\nfrom math import sqrt as root, floor\nprint(root(9),m.sin(0),m.cos(0),floor(-1.5),m.ceil(1.2))","3.0 0.0 1.0 -2 2\n");
  error("m.sqrt(-1)","domain");error("m.floor(1e20)","range");
  test("from time import ticks_diff, ticks_add\nprint(ticks_diff(2,1073741822),ticks_diff(1073741822,2),ticks_add(1073741823,2),ticks_add(0,-1))","4 -4 1 1073741823\n");

@@ -31,6 +31,8 @@ struct UnoIO {
   virtual bool bleWrite(const uint8_t*,size_t){return false;}
   virtual void blePoll(){}
   virtual bool wifiConnect(const char*,const char*)=0;
+  // Settings stored on the board, for connect() without arguments.
+  virtual bool wifiSaved(char (&)[33],char (&)[64]){return false;}
   virtual void wifiDisconnect()=0;
   virtual bool wifiConnected()=0;
   virtual bool wifiStartAP(const char*,const char*){return false;}
@@ -76,6 +78,7 @@ public:
   bool execute(char* source,bool interactive=false); // temporarily modifies, then restores source
   const char* error() const {return err;}
   int errorLine() const {return errLine;}
+  static double sine(double x,int turn); // small build only: turn 0 sine, 1 cosine
 private:
   enum Type:uint8_t {NONE,INT,FLOAT,BOOL,STR,PIN,WLAN,MOD,NATIVE,IPTUP,BYTES,ADDR,SOCK,RESPONSE,ACCEPTED,DGRAM,BUS,WEB,SERVO,LIST,DICT,COLMETHOD,CLASS,INSTANCE,BOUND_METHOD,BLEOBJ};
   enum Mod {MACHINE=1,TIME,NETWORK,SOCKET,REQUESTS,WEBSERVER,MATH,BLUETOOTH};
