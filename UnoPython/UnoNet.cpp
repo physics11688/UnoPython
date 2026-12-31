@@ -5,7 +5,7 @@
 #include <ctype.h>
 #include <math.h>
 
-int UnoVM::module(const char* n){return !strcmp(n,"machine")?MACHINE:!strcmp(n,"time")?TIME:!strcmp(n,"network")?NETWORK:!strcmp(n,"socket")||!strcmp(n,"usocket")?SOCKET:!strcmp(n,"requests")||!strcmp(n,"urequests")?REQUESTS:!strcmp(n,"webserver")?WEBSERVER:0;}
+int UnoVM::module(const char* n){return !strcmp(n,"machine")?MACHINE:!strcmp(n,"time")?TIME:!strcmp(n,"network")?NETWORK:!strcmp(n,"socket")||!strcmp(n,"usocket")?SOCKET:!strcmp(n,"requests")||!strcmp(n,"urequests")?REQUESTS:!strcmp(n,"webserver")?WEBSERVER:!strcmp(n,"math")?MATH:0;}
 UnoVM::Val UnoVM::bytesBuffer(){collect();for(auto& b:bytePool)if(!b.refs){b.refs=1;b.len=0;b.port=0;Val v;v.t=BYTES;v.bytes=&b;return v;}fail("bytes pool full (6 live buffers)");return val();}
 UnoVM::Val UnoVM::makeBytes(const uint8_t* p,size_t n){if(n>MAX_PACKET){fail("bytes limit 512");return val();}Val v=bytesBuffer();if(v.t==BYTES){if(n)memcpy(v.bytes->data,p,n);v.bytes->len=n;}return v;}
 UnoVM::Val UnoVM::address(const char* host,int port){Val v=val(ADDR);v.s[0]=str(host).s[0];v.s[1]=port;return v;}

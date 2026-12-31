@@ -1,0 +1,5 @@
+/build/
+/unopython-tests
+/mock_sketch.o
+__pycache__/
+*.pyc

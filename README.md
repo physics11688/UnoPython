@@ -1,14 +1,14 @@
-# UnoPython 0.6 — Arduino UNO R4 WiFi
+# UnoPython 0.7 — Arduino UNO R4 WiFi
 
 Python 3 の一部を RA4M1 上で直接解釈する、小型の独立インタプリタの試作版です。MicroPythonそのものではありません。ESP32-S3 の純正ファームウェアは維持し、Arduino Core と WiFiS3 を使用します。Arduino公式の Servo ライブラリ（Renesas対応版）が必要です。Python側は追加ライブラリ不要です。
 
-**検証状況:** PC上のC++処理系で146項目のテストをASan/UBSan付きで実行済み。Arduino側スケッチは模擬ヘッダによるC++11構文チェック済み。ClangによるCortex-M4 ABIの構造体サイズ測定も実施。実際のRenesas ARMファームウェア全体のコンパイル、リンク、フラッシュ/RAM消費量、スタック使用量、実機動作、USB転送、EEPROM書き込みは未確認です。試験機での利用を前提とします。
+**検証状況:** PC上のC++11処理系で672件（500回のREPL反復を含む）のテストをASan/UBSan付きで実行済み（実行環境の制約によりLeakSanitizerのみ無効）。Arduino側スケッチは模擬ヘッダによるC++11構文チェック済み。GitHub ActionsでUNO R4 WiFi用の実コンパイルを試行する設定を追加。実際のRenesas ARMファームウェア全体のコンパイル、リンク、フラッシュ/RAM消費量、スタック使用量、実機動作、USB転送、EEPROM書き込みは未確認です。試験機での利用を前提とします。
 
 ## 1. ファームウェアの書き込み
 
-1. ZIPを展開する。
+1. このリポジトリをクローン、またはZIPをダウンロードして展開する。
 2. Arduino IDE 2 のボードマネージャから **Arduino UNO R4 Boards** をインストールする。
-3. ライブラリマネージャから Arduino公式 **Servo**（Renesas対応版）をインストールする。`UnoPython/UnoPython.ino` を開く。同じフォルダ内の `UnoVM.h`、`UnoVM.cpp`、`UnoNet.cpp`、`UnoPeripheral.cpp`、`UnoWeb.cpp`、`UnoCollection.cpp` も必要。
+3. ライブラリマネージャから Arduino公式 **Servo**（Renesas対応版）をインストールする。`UnoPython/UnoPython.ino` を開く。同じフォルダ内の `UnoVM.h`、`UnoVM.cpp`、`UnoNet.cpp`、`UnoPeripheral.cpp`、`UnoWeb.cpp`、`UnoCollection.cpp`、`UnoString.cpp` も必要。
 4. ボードを **Arduino UNO R4 WiFi**、ポートを実機に設定し、検証・アップロードする。
 5. Wi-Fi機能が使えない場合は、Arduino IDEのFirmware Updaterから純正の接続用ファームウェアのバージョンを確認する。独自ESP32-S3ファームウェアの書き込みは不要。
 6. シリアルモニタを115200 baud、改行あり（LF、またはCRLF）に設定する。起動時に `>>> ` が表示される。
@@ -98,8 +98,8 @@ python -m serial.tools.miniterm COM5 115200 --raw --eol LF
 - `+ - * / // % **`、比較演算、`and or not`（短絡評価）、文字列連結・添字
 - 変数、単純代入、`+= -= *= /= %=`、`if/elif/else`、`while`、`for ... in range(...)`、`break`、`continue`、`pass`
 - トップレベルの `def`、位置引数、`return`、簡易ローカルスコープ
-- `print`（最大6引数）、`int`、`float`、`bool`、`abs`、`len`、`list`、`dict`、`sum`（数値リスト）
-- 内蔵モジュールのみ `import module`、`from module import name, name`
+- `print`（最大6引数）、`int`、`float`、`bool`、`abs`、`len`、`list`、`dict`、`sum`（数値リスト）、`min`、`max`、`str`。
+- 内蔵モジュールのみ `import module`、`from module import name, name`、`as` による別名。
 - コメント `#`、スペースによるインデント
 
 構文解析は実行する行を順次評価する方式です。未実行ブロックの構文エラーを事前には検出しない場合があります。またエラーになる行の一部が先に実行される場合もあります。Pythonの完全な構文・例外・スコープ互換ではありません。
@@ -124,11 +124,11 @@ GPIO番号14～19はA0～A5。外部回路はUNO R4の電圧・電流定格内�
 
 - 1プログラム最大2047バイト（改行込み）、最大96有効行、1行191バイト、最大24グローバル変数、1関数8ローカル変数（引数を含む）、6関数、呼び出し深さ3、式の深さ10、ブロック深さ12。
 - 関数は同じスクリプトの実行中のみ有効。REPLから永続的に呼び出すことはできません。
-- 文字列・識別子共通プール1792バイト。重複を再利用するがGCなし。プールが満杯になったら `:reset` で初期化する。
+- 文字列・識別子共通プール1792バイト。重複を再利用し、REPL入力の間・トップレベル文やループの安全な境界で未使用文字列を回収する。関数・ネストしたループ・Webサーバの処理中など、回収できない区間もある。ライブ文字列または1区間の割り当て量が上限を超えるとエラーになる。
 - 一般のtuple、class、try/except、標準ライブラリ、キーワード引数、複数行の式、Unicode文字単位の処理は未対応。
 - DAC、PWM周波数設定、汎用TLSソケット、Wi-Fi経由転送、Thonny raw REPL互換は未実装。
 - `wlan.connect()` はMicroPythonとは異なり同期処理、`Pin`の数値などもPicoとは異なる。floatの表示は実機側で小数点以下6桁。整数最小値の直接リテラル `-2147483648` は字句制限により未対応。
-- 言語処理系本体はPC上でsizeof 7728バイト（64bitホスト）、Cortex-M4 ABI向けのヘッダ単体コンパイルで7704バイト。実機のフラッシュ・SRAM・スタック余裕を保証する値ではありません。
+- 言語処理系本体はPC上でsizeof 7736バイト（64bitホスト、v0.6比+8バイト）。ARM ABIのv0.7のサイズは未測定。実機のフラッシュ・SRAM・スタック余裕を保証する値ではありません。
 
 ## 5. v0.2 ネットワーク機能
 
@@ -176,7 +176,7 @@ r.close()
 
 `requests.post(url, data)` も利用できます。`urequests` は別名。HTTP/1.0リクエストを送り、HTTP/1.0・1.1応答を処理します。Content-Length、接続切断、chunkedの各フレーミングに対応。ヘッダ上限8192バイト・1行511バイト、チャンクサイズ行/トレーラ127バイト。POSTのContent-Typeはtext/plain固定。応答を全量保持する `.text`・`.content`・`.json()` は未実装です。リダイレクト自動追跡、圧縮、任意ヘッダ、認証、持続接続、IPv6は未対応。HTTPは暗号化されないため、資格情報や秘密データを送らず、信頼できるLAN内で試してください。
 
-`bytes` は長さ付きバイナリ型（NULを含む）。`b'...'`、`\xNN`、添字、len、比較、真偽判定、`str.encode()`、`bytes.decode()`（NULなし、UTF-8妥当性検証なし）をサポート。512バイト×6個の参照カウント付き固定バッファを用い、参照のないバッファは再利用します。文字列は識別子と共用する1792バイトプール（GCなし）のため、長時間のストリーミングでは `.decode()` の多用を避け、bytesのまま扱ってください。一般のタプル・アンパック・bytes連結は未対応。
+`bytes` は長さ付きバイナリ型（NULを含む）。`b'...'`、`\xNN`、添字、len、比較、真偽判定、`str.encode()`、`bytes.decode()`（NULなし、UTF-8妥当性検証なし）をサポート。512バイト×6個の参照カウント付き固定バッファを用い、参照のないバッファは再利用します。文字列は識別子と共用する1792バイトプールで、回収可能な区間には制約があるため、長時間のストリーミングでは `.decode()` の多用を避け、bytesのまま扱ってください。一般のタプル・アンパック・bytes連結は未対応。
 
 ### 動作確認の例
 
@@ -197,6 +197,7 @@ r.close()
 | API | 動作・制限 |
 |---|---|
 | `I2C(0, 100000)` | Wire、SDA=A4、SCL=A5、7ビットアドレス8〜119 |
+| `i2c.scan()` | 8〜119を探索し応答したアドレスをリストで返す（共有セル上限64、通信異常はエラー） |
 | `i2c.writeto(addr, data)` / `readfrom(addr, n)` | 最大32バイト |
 | `i2c.writeto_mem(addr, reg, data)` / `readfrom_mem(addr, reg, n)` | 8bitレジスタ、書き込みデータ最大31バイト、読み込み最大32バイト、repeated start |
 | `SPI(0, 1000000, 0, 0)` | SPI、D11 MOSI、D12 MISO、D13 SCK、MSB first、CSは別のPinで制御 |
@@ -205,7 +206,7 @@ r.close()
 | `UART(0, 9600)` | Serial1、D0 RX、D1 TX、8N1固定 |
 | `uart.write(data)` / `uart.any()` / `uart.read(n)` | 最大512バイト、受信済みのデータのみ読み取る、データなしはNone |
 
-I2Cのscan、SPIのwrite_readinto、UARTのreadline・timeout設定は未対応。物理配線やバスのタイムアウト、エラーからの復帰は実機未検証。UNO R4は5V GPIOなので、3.3V専用部品への直結は避け、適切なレベル変換を使用してください。
+SPIのwrite_readinto、UARTのreadline・timeout設定は未対応。物理配線やバスのタイムアウト、エラーからの復帰は実機未検証。UNO R4は5V GPIOなので、3.3V専用部品への直結は避け、適切なレベル変換を使用してください。
 
 ### GPIO割り込み
 
@@ -263,7 +264,7 @@ app.run()
 
 ルートは最大6個、パス最大95バイト、ハンドラは同じスクリプト内で定義した引数なし関数。戻り値は `str`（HTML）、`bytes`（バイナリ）、`int`/`bool`（数値テキスト）、`None`（空）。GET/POST・HTTP/1.0/1.1、200/400/404/405/408/413/431/500、Content-Length付き応答に対応。クエリ部分は無視。HTTPリクエストのヘッダ全体4096バイト・1行255バイト、ヘッダ受信期限5秒。1接続ずつ処理し、通信切断や不正リクエストでは待ち受けを継続します。Pythonハンドラのエラーは500を返したうえで停止し、シリアルにエラーを出します。WiFiS3内部のブロッキング中の期限・中断は実機要検証です。
 
-**用途の制限:** 教育用の簡易HTTPサーバーであり、TLSサーバー・認証・フォームデータの読み取り・ファイル配信・WebSocketは未実装。POSTはボディが空の場合のみ（例の名前なしボタンで操作）。公開インターネットへは公開しないでください。APに接続できる人が操作可能なので、LED等の低リスクな教材だけに使ってください。GPIO割り込みは待ち受け中にも処理されますが、ハンドラ処理中はサーバーが待たされます。文字列プールのGCはないため、長時間変化する測定値は `return sensor.read_u16()` のように数値を直接返すと文字列プールを消費しません。
+**用途の制限:** 教育用の簡易HTTPサーバーであり、TLSサーバー・認証・フォームデータの読み取り・ファイル配信・WebSocketは未実装。POSTはボディが空の場合のみ（例の名前なしボタンで操作）。公開インターネットへは公開しないでください。APに接続できる人が操作可能なので、LED等の低リスクな教材だけに使ってください。GPIO割り込みは待ち受け中にも処理されますが、ハンドラ処理中はサーバーが待たされます。Webサーバ実行中は文字列プールの回収を行わないため、長時間変化する測定値は `return sensor.read_u16()` のように数値を直接返すと文字列プールを消費しません。
 
 サンプル: `web_ap.py`（直接接続）、`web_led.py`（ブラウザからLED点灯・消灯）、`web_adc.py`（LAN内からA0測定値を表示）。
 
@@ -285,23 +286,24 @@ UnoPython/UnoNet.cpp      ソケット・HTTP(S)・bytes処理
 UnoPython/UnoPeripheral.cpp I2C・SPI・UART・割り込み
 UnoPython/UnoWeb.cpp      内蔵HTTPサーバー
 UnoPython/UnoCollection.cpp リスト・辞書・共有アリーナ・循環参照回収
+UnoPython/UnoString.cpp   文字列回収・スカラー文字列変換
 examples/                 GPIO・Wi-Fi・TCP・UDP・HTTPのサンプル
  tools/upload.py           USBシリアル転送
- tests/test_vm.cpp         模擬GPIO/Wi-Fiを用いた146テスト
+ tests/test_vm.cpp         模擬GPIO/Wi-Fiを用いた672テスト
  tests/stubs/              Arduinoスケッチ構文確認用の模擬ヘッダ（実機用ではない）
 ```
 
 Linux/macOS/MinGW等で:
 
 ```sh
-g++ -std=c++14 -Wall -Wextra -Wpedantic UnoPython/UnoVM.cpp UnoPython/UnoNet.cpp UnoPython/UnoPeripheral.cpp UnoPython/UnoWeb.cpp UnoPython/UnoCollection.cpp tests/test_vm.cpp -o unopython-tests
+g++ -std=c++14 -Wall -Wextra -Wpedantic UnoPython/*.cpp tests/test_vm.cpp -o unopython-tests
 ./unopython-tests
 ```
 
 LinuxのASan/UBSan対応g++なら以下も可能:
 
 ```sh
-g++ -std=c++14 -g -fsanitize=address,undefined -fno-omit-frame-pointer UnoPython/UnoVM.cpp UnoPython/UnoNet.cpp UnoPython/UnoPeripheral.cpp UnoPython/UnoWeb.cpp UnoPython/UnoCollection.cpp tests/test_vm.cpp -o unopython-tests
+g++ -std=c++14 -g -fsanitize=address,undefined -fno-omit-frame-pointer UnoPython/*.cpp tests/test_vm.cpp -o unopython-tests
 ./unopython-tests
 g++ -x c++ -std=c++11 -Itests/stubs -c UnoPython/UnoPython.ino -o mock_sketch.o
 ```
@@ -363,7 +365,7 @@ print(info["average"])
 
 - `[]`、`{key: value}`、入れ子、末尾カンマ、負のリスト添字、単純な添字代入（`d['a'][0] = 1` を含む）、`len`、真偽値、等値比較、`in` / `not in`、`for` に対応。代入は参照共有（浅いコピーは `list(a)` / `dict(d)`）。
 - リスト: `append`、`pop([index])`、`clear`、`list()`、`list(a)`、数値リストの `sum(a)`。辞書: `get(key[,default])`、`pop(key[,default])`、`clear`、`keys()`、`values()`、`dict()`、`dict(d)`。`keys()` と `values()` はCPythonの動的viewではなくリストのスナップショット。辞書は挿入順。辞書のキーは数値、str、bytes、None。
-- 共有メモリ上の最大12コンテナ、64セル（リスト要素1セル、辞書1組2セル）。他にコレクションがなければリスト64要素または辞書32組。ネスト・コピー・keys()等も同じ上限を消費。容量超過はエラー。循環参照も回収し、使用されないbytesの参照も解放する。文字列・識別子プールは従来同様GCなし。
+- 共有メモリ上の最大12コンテナ、64セル（リスト要素1セル、辞書1組2セル）。他にコレクションがなければリスト64要素または辞書32組。ネスト・コピー・keys()等も同じ上限を消費。容量超過はエラー。循環参照も回収し、使用されないbytesの参照も解放する。v0.6当時は文字列・識別子プールの回収は未実装（v0.7で一部対応）。
 - スライス、内包表記、`del`、`extend`、`insert`、`sort`、`items()`、添字の複合代入、一般tuple、完全なPython互換は未対応。辞書の反復中に構造を変更しないこと。文字列はバイト単位。
 - 識別子を文字列プールに共通化、ソース位置を16 bitオフセット化、変数名と値を別配列にしてアラインメントの無駄を削減。従来のGPIO・Servo・通信機能、ソース長・行数・変数数・ソケット数・bytesバッファ数の上限は維持。
 
@@ -375,3 +377,30 @@ print(info["average"])
 上記は静的VMオブジェクトのみ。プログラムバッファ、Arduino Core、WiFiS3、実行スタック、実際のFlash消費量は含まない。機能追加でコード量は増加しており、ファームウェア全体の軽量化は未検証。
 
 `examples/list_adc.py`、`examples/dict_led.py` を追加。
+
+## v0.7 学習用APIと安定性
+
+- `str(x)`: int/float/bool/None/str。浮動小数点は約7桁の有効数字（CPythonの正確なreprとは異なる）。組込み関数やリスト等の文字列変換は未対応。
+- `int("123")`、`float("1.25e2")`: 10進数形式の文字列から変換（前後の空白・符号あり、intに小数や指数は不可、アンダースコア・基数指定・NaN/infは未対応）。
+- `min(values)` / `max(values)`、数値を2〜6個直接指定する形式。空リストや非数値はエラー。
+- `math.pi`、`math.e`、`sqrt`、`sin`、`cos`、`tan`（ラジアン）、`floor`、`ceil`。
+- `time.ticks_diff(a,b)` と `time.ticks_add(t,delta)`: 2^30周期の時刻の差・加算。差が半周期未満の場合に利用する。
+- `for` でstr・bytes・アドレス等の固定タプル風の値を直接反復。strはバイト単位、bytesは0〜255の整数。bytesの `in` も対応。
+- `import math as m`、`from math import sqrt as root` 等の別名 import。
+- `I2C(0).scan()`、古いスクリプト内の関数ハンドルの誤再利用を防止。
+- 文字列回収は既存の1792バイト領域内で行い、永続VMオブジェクトはホスト環境で+8バイト。回収時に224バイトのビットマップと少量のローカル変数をスタックに使用。任意箇所で動くGCではないため、関数、ネストした長時間ループ、Webサーバ内で多数の異なる文字列を生成し続ける用途は依然制限される。
+- GitHub ActionsのhostテストとArduino UNO R4 WiFi向けコンパイル（実機テストではない）。
+
+```python
+from machine import ADC
+import math as m
+sensor = ADC(14)
+values = []
+for i in range(10):
+    values.append(sensor.read_u16())
+print("min: " + str(min(values)))
+print("max: " + str(max(values)))
+print(m.sqrt(9))
+```
+
+サンプル: `examples/sensor_summary.py`、`examples/i2c_scan.py`。

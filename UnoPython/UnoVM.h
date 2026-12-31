@@ -29,6 +29,7 @@ struct UnoIO {
   // -2: would block, -1: error, 0: TCP EOF.
   virtual bool tlsConnect(int,const char*,uint16_t){return false;}
   virtual bool busBegin(int,uint32_t,int,int){return false;}
+  virtual int i2cProbe(int){return -1;} // 1: ACK, 0: NACK, -1: bus error
   virtual int i2cWrite(int,const uint8_t*,size_t,bool){return -1;}
   virtual int i2cRead(int,uint8_t*,size_t){return -1;}
   virtual int spiTransfer(const uint8_t*,uint8_t*,size_t){return -1;}
@@ -60,9 +61,9 @@ public:
   int errorLine() const {return errLine;}
 private:
   enum Type:uint8_t {NONE,INT,FLOAT,BOOL,STR,PIN,WLAN,MOD,NATIVE,IPTUP,BYTES,ADDR,SOCK,RESPONSE,ACCEPTED,DGRAM,BUS,WEB,SERVO,LIST,DICT,COLMETHOD};
-  enum Mod {MACHINE=1,TIME,NETWORK,SOCKET,REQUESTS,WEBSERVER};
+  enum Mod {MACHINE=1,TIME,NETWORK,SOCKET,REQUESTS,WEBSERVER,MATH};
   enum Native {PRINT=1, PIN_C, ADC_C, PWM_C, SLEEP, SLEEP_MS,TICKS_MS,WLAN_C,INT_C,FLOAT_C,BOOL_C,ABS_C,LEN_C,
-    P_VALUE,P_ON,P_OFF,P_TOGGLE,P_READ,P_DUTY,W_ACTIVE,W_CONNECT,W_DISCONNECT,W_CONNECTED,W_CONFIG, S_C,S_CONNECT,S_BIND,S_LISTEN,S_ACCEPT,S_SEND,S_SENDALL,S_RECV,S_SENDTO,S_RECVFROM,S_CLOSE,S_TIMEOUT,H_GET,H_POST,H_READ,H_CLOSE, I2C_C=60,SPI_C,UART_C,I_WRITE,I_READ,I_WRITEMEM,I_READMEM,SP_WRITE,SP_READ,SP_TRANSFER,U_WRITE,U_READ,U_ANY,P_IRQ,WEB_C=80,WEB_ROUTE,WEB_RUN,WEB_ONCE,W_START_AP,SERVO_C=85,SERVO_WRITE,SERVO_US,SERVO_READ,SERVO_READ_US,SERVO_DETACH,LIST_C,DICT_C,SUM_C};
+    P_VALUE,P_ON,P_OFF,P_TOGGLE,P_READ,P_DUTY,W_ACTIVE,W_CONNECT,W_DISCONNECT,W_CONNECTED,W_CONFIG, S_C,S_CONNECT,S_BIND,S_LISTEN,S_ACCEPT,S_SEND,S_SENDALL,S_RECV,S_SENDTO,S_RECVFROM,S_CLOSE,S_TIMEOUT,H_GET,H_POST,H_READ,H_CLOSE, I2C_C=60,SPI_C,UART_C,I_WRITE,I_READ,I_WRITEMEM,I_READMEM,SP_WRITE,SP_READ,SP_TRANSFER,U_WRITE,U_READ,U_ANY,P_IRQ,WEB_C=80,WEB_ROUTE,WEB_RUN,WEB_ONCE,W_START_AP,SERVO_C=85,SERVO_WRITE,SERVO_US,SERVO_READ,SERVO_READ_US,SERVO_DETACH,LIST_C,DICT_C,SUM_C,STR_C,MIN_C,MAX_C,I_SCAN, M_SQRT=120,M_SIN,M_COS,M_TAN,M_FLOOR,M_CEIL,TICKS_DIFF,TICKS_ADD};
   static constexpr int MAX_PACKET=512, BYTE_SLOTS=6, NET_SLOTS=4;
   struct ByteBlock {uint16_t refs=0,len=0,port=0;uint8_t ip[4]={},data[MAX_PACKET]={};};
   struct Collection {uint16_t refs=0;uint8_t type=0,head=254,len=0;};
@@ -108,7 +109,7 @@ private:
   Val globals[24]; uint16_t globalNames[24]; uint8_t globalCount;
   Frame frames[3]; uint8_t frameCount;
   Line lines[MAXLINES]; char* sourceBase=nullptr; int lineCount;
-  Func funcs[6]; uint8_t funcCount;
+  Func funcs[6]; uint8_t funcCount; uint32_t runGeneration=0;
   char strings[1792]; uint16_t used;
   const char* err; int errLine, currentLine, exprDepth, blockDepth;
   bool stationActive,apActive=false;
@@ -120,6 +121,9 @@ private:
   bool webReply(int,int,const char*,const uint8_t*,size_t);
   static Val val(Type t=NONE,double n=0);
   bool fail(const char*);
+  void compactStrings(Val* root=nullptr);
+  void maybeCompactStrings(Val* root=nullptr){if(blockDepth==1&&!frameCount&&used>sizeof(strings)*3/4)compactStrings(root);}
+  Val scalarString(Val);
   bool truth(Val);
   bool numeric(Val);
   bool whole(Val);

@@ -7,7 +7,7 @@ UnoVM::Val UnoVM::peripheralCall(int id,Val f,Val* a,int n){
  auto bad=[&](const char* e)->Val{fail(e);return val();};
  if(id==P_IRQ){if(servoPinBusy(f.aux))return bad("pin is in use by Servo");if(f.aux!=2&&f.aux!=3)return bad("IRQ only on D2 and D3");int i=f.aux-2;
   if(n==1&&a[0].t==NONE){io.irqDetach(f.aux);irqHandlers[i]=-1;return val();}
-  if(n!=2||a[0].t!=NATIVE||a[0].n<100||a[0].n>=100+funcCount||!within(1,1,3)||funcs[(int)a[0].n-100].argc!=1)return bad("irq(handler, trigger) needs one-argument def and trigger 1..3");
+  if(n!=2||a[0].t!=NATIVE||a[0].n<100||a[0].n>=100+funcCount||a[0].tag!=runGeneration||!within(1,1,3)||funcs[(int)a[0].n-100].argc!=1)return bad("irq(handler, trigger) needs one-argument def and trigger 1..3");
   if(!io.irqAttach(f.aux,(int)a[1].n))return bad("IRQ attach failed");irqHandlers[i]=(int)a[0].n-100;return val();}
  if(id==I2C_C||id==SPI_C||id==UART_C){int bus=id==I2C_C?1:id==SPI_C?2:3;
   if(n<1||n>(bus==2?4:2)||!within(0,0,0))return bad("only bus 0 supported; use positional arguments");
@@ -16,6 +16,7 @@ UnoVM::Val UnoVM::peripheralCall(int id,Val f,Val* a,int n){
   if(n>=3){if(!within(2,0,1))return bad("SPI polarity must be 0 or 1");polarity=(int)a[2].n;}
   if(n==4){if(!within(3,0,1))return bad("SPI phase must be 0 or 1");phase=(int)a[3].n;}
   if(!io.busBegin(bus,rate,polarity,phase))return bad("bus initialization failed");return val(BUS,bus);}
+ if(id==I_SCAN){if(n!=0)return bad("scan expects no arguments");Val result=newCollection(LIST);if(err)return val();for(int addr=8;addr<=119;addr++){if(io.interrupted())return bad("KeyboardInterrupt");int r=io.i2cProbe(addr);if(r<0)return bad("I2C scan bus error");if(r&& !addItem(result,val(INT,addr),val()))return val();}return result;}
  const uint8_t* data=nullptr;size_t size=0;
  if(id==I_WRITE||id==I_WRITEMEM){bool mem=id==I_WRITEMEM;if(n!=(mem?3:2)||!within(0,8,119)||(mem&&!within(1,0,255)))return bad("invalid I2C address/register");if(!payload(a[mem?2:1],data,size))return val();if(size>(mem?31:32))return bad("I2C write limit 32 bytes including register");uint8_t b[32];if(mem){b[0]=(uint8_t)a[1].n;memcpy(b+1,data,size);data=b;size++;}int r=io.i2cWrite((int)a[0].n,data,size,true);if(r!=(int)size)return bad("I2C write failed or NACK");return mem?val():val(INT,r);}
  if(id==I_READ||id==I_READMEM){bool mem=id==I_READMEM;if(n!=(mem?3:2)||!within(0,8,119)||(mem&&!within(1,0,255))||!within(mem?2:1,1,32))return bad("I2C read expects address, optional register, 1..32 bytes");Val out=bytesBuffer();if(err)return val();int addr=(int)a[0].n;int count=(int)a[mem?2:1].n;if(mem){uint8_t reg=(uint8_t)a[1].n;if(io.i2cWrite(addr,&reg,1,false)!=1)return bad("I2C register select failed");}int r=io.i2cRead(addr,out.bytes->data,count);if(r!=count)return bad("I2C short read or NACK");out.bytes->len=r;return out;}

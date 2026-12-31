@@ -1,12 +1,13 @@
 #include "../UnoPython/UnoVM.h"
 #include <cassert>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <sstream>
 #include <string>
 struct Mock:UnoIO{
  std::string out;int pins[20]={},modes[20]={},duties[20]={};uint32_t time=0;bool connected=false,stopped=false;int calls=0,interruptAfter=-1;
- void text(const char* s)override{out+=s;} void number(double v,bool f)override{std::ostringstream s;s<<v;if(f&&v==(long)v)s<<".0";out+=s.str();}
+ void text(const char* s)override{out+=s;} void number(double v,bool f)override{std::ostringstream s;if(f){s<<v;if(std::isfinite(v)&&std::trunc(v)==v&&s.str().find_first_of("eE.")==std::string::npos)s<<".0";}else s<<(int32_t)v;out+=s.str();}
  bool interrupted()override{return stopped||(interruptAfter>=0&&++calls>=interruptAfter);} void pause(uint32_t n)override{time+=n;} uint32_t ticks()override{return time;}
  void mode(int p,int m)override{modes[p]=m;} int read(int p)override{return pins[p];} void write(int p,int v)override{pins[p]=v;}
  int adc(int)override{return 32768;} void pwm(int p,int d)override{duties[p]=d;}
@@ -34,6 +35,8 @@ struct Mock:UnoIO{
  bool tlsOK=true,tlsUsed=false;int bus=0,rate=0,pol=0,phase=0,irqPin=-1;bool irqPending=false,irqDetached=false;std::string wireSent;bool wireStop=true;
  bool tlsConnect(int k,const char* h,uint16_t p)override{tlsUsed=true;return tlsOK&&netConnect(k,h,p);}
  bool busBegin(int b,uint32_t r,int po,int ph)override{bus=b;rate=r;pol=po;phase=ph;return true;}
+ int probeError=-1;
+ int i2cProbe(int addr)override{if(addr==probeError)return -1;return addr==0x3c||addr==0x68;}
  int i2cWrite(int,const uint8_t* p,size_t n,bool stop)override{wireSent.assign((const char*)p,n);wireStop=stop;return n;}
  int i2cRead(int,uint8_t* p,size_t n)override{for(size_t i=0;i<n;i++)p[i]=i+1;return n;}
  int spiTransfer(const uint8_t* p,uint8_t* q,size_t n)override{if(q)for(size_t i=0;i<n;i++)q[i]=p[i]^255;return n;}
@@ -177,6 +180,31 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  test("a=[b'abc']\nfor i in range(50):\n    x=[b'x']\n    x.append(x)\n    x=None\nprint(a[0])", "b'abc'\n");
  test("d={'x':1}\nfor k in d:\n    d['y']=2\n    break", "");
  error("for k in d:\n    d['z']=3", "dictionary changed size");
+ vm.reset();
+ test("print(str(42),str(-2147483647),str(True),str(None),str('abc'))","42 -2147483647 True None abc\n");
+ test("print(str(1.25),str(-0.0),str(1e20),str(0.0000125),str(12.0))","1.25 -0.0 1e+20 1.25e-05 12.0\n");
+ test("print(int(' -23 '),int('+012'),float('1.25e2'),float('.5'))","-23 12 125.0 0.5\n");
+ error("int('1.5')","invalid numeric");error("float('nan')","invalid numeric");error("int('2147483648')","overflow");error("float('1e999')","out of range");
+ test("print(min([3,2,5]),max(1,4,3),min(True,0),max([1,2.5]))","2 4 0 2.5\n");
+ error("min([])","empty");error("max(3,'a')","numeric");
+ test("import math as m\nfrom math import sqrt as root, floor\nprint(root(9),m.sin(0),m.cos(0),floor(-1.5),m.ceil(1.2))","3.0 0.0 1.0 -2 2\n");
+ error("m.sqrt(-1)","domain");error("m.floor(1e20)","range");
+ test("from time import ticks_diff, ticks_add\nprint(ticks_diff(2,1073741822),ticks_diff(1073741822,2),ticks_add(1073741823,2),ticks_add(0,-1))","4 -4 1 1073741823\n");
+ error("ticks_add(0,536870912)","invalid ticks");
+ test("for c in 'abc':\n    print(c)\nfor b in b'A\\x00':\n    print(b)","a\nb\nc\n65\n0\n");
+ test("print(65 in b'ABC',b'BC' in b'ABC',b'' in b'A',b'ABCD' not in b'ABC')","True True True True\n");
+ error("256 in b'A'","bytes membership");
+ test("from machine import I2C\ni=I2C(0)\nprint(i.scan())","[60, 104]\n");io.probeError=60;error("i.scan()","I2C scan bus error");io.probeError=-1;
+ vm.reset();
+ // Keep live references in globals, dictionary cells, bound string methods and IP tuples.
+ test("import network\nw=network.WLAN(network.STA_IF)\nips=w.ifconfig()\nx={'key':['kept',('host',80)]}\nenc='hello'.encode\nfor i in range(1000):\n    s=str(i)\nprint(s,x,ips[0],enc())","999 {'key': ['kept', ('host', 80)]} 192.168.1.50 b'hello'\n");
+ test("def f(a):\n    return a+1\nfor i in range(1000):\n    s=str(f(i))\nprint(s,f(5))","1000 6\n");
+ test("i=0\nwhile i<1000:\n    s=str(i)\n    i+=1\nprint(s)","999\n");
+ // Garbage from separate REPL commands must not exhaust the shared string arena.
+ for(int i=0;i<500;i++){std::string code="s='unique-"+std::to_string(i)+"'";test(code.c_str(),"",true);}
+ test("print(s,x['key'][0],ips[1],enc())","unique-499 kept 255.255.255.0 b'hello'\n");
+ test("def f():\n    return 'old'\na=[f]\nprint(a[0]())","old\n");
+ error("def f():\n    return 'new'\na[0]()","only valid in its source run");
  vm.reset();
  std::cout<<count<<" tests passed; UnoVM sizeof on host = "<<sizeof(UnoVM)<<" bytes\n";
 }

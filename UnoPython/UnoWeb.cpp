@@ -10,7 +10,7 @@ UnoVM::Val UnoVM::webCall(int id,Val f,Val* a,int n){
  if(frameCount||webRunning){fail("webserver setup/run must be at top level");return val();}
  if(id==WEB_C){if(n>1||(n==1&&(!whole(a[0])||a[0].n<1||a[0].n>65535))){fail("Server(port) requires port 1..65535");return val();}if(webId){fail("only one webserver per program");return val();}if(++nextHandle==0)++nextHandle;webId=nextHandle;webPort=n?(uint16_t)a[0].n:80;routeCount=0;Val r=val(WEB);r.tag=webId;return r;}
  if(!webId||f.tag!=webId){fail("webserver must be created in this program run");return val();}
- if(id==WEB_ROUTE){if((n!=2&&n!=3)||a[0].t!=STR||!routePath(cstr(a[0]))||a[1].t!=NATIVE||a[1].n<100||a[1].n>=100+funcCount||funcs[(int)a[1].n-100].argc!=0||(n==3&&(a[2].t!=STR||(strcmp(cstr(a[2]),"GET")&&strcmp(cstr(a[2]),"POST"))))){fail("route('/path', zero_argument_function, 'GET' or 'POST') expected");return val();}
+ if(id==WEB_ROUTE){if((n!=2&&n!=3)||a[0].t!=STR||!routePath(cstr(a[0]))||a[1].t!=NATIVE||a[1].n<100||a[1].n>=100+funcCount||a[1].tag!=runGeneration||funcs[(int)a[1].n-100].argc!=0||(n==3&&(a[2].t!=STR||(strcmp(cstr(a[2]),"GET")&&strcmp(cstr(a[2]),"POST"))))){fail("route('/path', zero_argument_function, 'GET' or 'POST') expected");return val();}
   bool post=n==3&&!strcmp(cstr(a[2]),"POST");for(int i=0;i<routeCount;i++)if(routes[i].post==post&&!strcmp(strings+routes[i].path,cstr(a[0]))){fail("duplicate web route");return val();}if(routeCount==6){fail("maximum 6 web routes");return val();}routes[routeCount++]={a[0].s[0],(uint8_t)(a[1].n-100),post};return val();}
  if((id==WEB_RUN||id==WEB_ONCE)&&n==0){webServe(webPort,id==WEB_ONCE);return val();}fail("invalid webserver arguments");return val();
 }
