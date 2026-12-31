@@ -49,13 +49,14 @@ led.on()
 
 ## ファームウェア
 
-Arduino CLIとPython 3を準備して、リポジトリ直下で実行してください。
+Python 3と、Arduino IDE 2またはArduino CLIを準備して、リポジトリ直下で実行してください。
 
 ```sh
-python3 tools/build.py --port COM5
+py tools/build.py --port auto        # Windows
+python3 tools/build.py --port auto   # macOS / Linux
 ```
 
-標準は軽量なWi-Fi＋BLE併用版（純正無線ドライバ）。ポート名は実機に合わせて変更します。最小サイズの実験版は `--direct-radio` を追加してください。書き込みを行わずビルドだけ行う場合は `--port COM5` を外します。Arduino IDEでの手順も[入門ガイド](docs/quickstart.md)にあります。
+標準は軽量なWi-Fi＋BLE併用版（純正無線ドライバ）。`auto` は接続中のボードを探します。`COM5` や `/dev/cu.usbmodem...` のように直接指定もできます。最小サイズの実験版は `--direct-radio` を追加してください。書き込みを行わずビルドだけ行う場合は `--port auto` を外します。Arduino IDEでの手順も[入門ガイド](docs/quickstart.md)にあります。
 
 ### v0.11（UNO R4 WiFi向けクロスコンパイル実測）
 

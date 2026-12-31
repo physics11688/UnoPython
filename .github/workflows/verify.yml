@@ -28,6 +28,7 @@ jobs:
       - name: Test serial uploader and REPL recovery
         run: |
           python3 tests/test_upload.py
+          python3 tests/test_platform.py
           g++ -std=c++11 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie -Itests/stubs UnoPython/*.cpp tests/test_repl.cpp -o repl-tests
           ./repl-tests
           g++ -std=c++11 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie tests/test_store.cpp -o store-tests
@@ -105,6 +106,26 @@ jobs:
             ${{ runner.temp }}/firmware/${{ matrix.profile }}/UnoPython.ino.bin
             ${{ runner.temp }}/firmware/${{ matrix.profile }}/UnoPython.ino.hex
           if-no-files-found: error
+
+  windows-mac:
+    # The commands that users run, on their systems.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: "1.x"
+      - run: python tests/test_upload.py
+      - run: python tests/test_platform.py
+      - run: python tools/build.py
 
   direct-radio:
     runs-on: ubuntu-latest

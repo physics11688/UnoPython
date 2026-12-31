@@ -1,11 +1,14 @@
 """Upload a UnoPython program over USB serial (requires pyserial)."""
 import argparse
+import codecs
 import math
 import re
 import secrets
 import sys
 import time
 from pathlib import Path
+
+import platform_support as host
 
 
 def validate_source(source):
@@ -47,13 +50,15 @@ def wait_for(port, markers, timeout, display=False):
         markers = (markers,)
     deadline = time.monotonic() + timeout
     data = bytearray()
+    # Whole characters only: the Windows console garbles a split one.
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     while time.monotonic() < deadline:
         # Read available data in one call, rather than issuing one USB/OS read per byte.
         part = port.read(min(4096, max(1, port.in_waiting)))
         if part:
             data.extend(part)
             if display:
-                sys.stdout.buffer.write(part)
+                sys.stdout.buffer.write(decoder.decode(part).encode("utf-8"))
                 sys.stdout.buffer.flush()
             if any(data.endswith(marker) for marker in markers):
                 return bytes(data)
@@ -121,9 +126,16 @@ def transfer(port, lines, *, store=False, save=False, timeout=60):
             raise RuntimeError("Save failed")
 
 
+def find_port(list_ports):
+    """Resolve `auto` with pyserial's port list."""
+    return host.only_board([item.device for item in list_ports()
+                            if item.vid == host.ARDUINO_VID and item.pid in host.R4_WIFI_PIDS])
+
+
 def main():
+    host.use_safe_output()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("port", help="COM5, /dev/cu.usbmodem..., /dev/ttyACM0")
+    parser.add_argument("port", help="COM5, /dev/cu.usbmodem..., /dev/ttyACM0, or auto")
     parser.add_argument("file", type=Path)
     parser.add_argument("--store", action="store_true", help="Transfer without running (useful for servers and infinite loops)")
     parser.add_argument("--save", action="store_true", help="Save to EEPROM after successful transfer or run (plaintext; autoruns at boot)")
@@ -137,10 +149,12 @@ def main():
         parser.error(str(exc))
     try:
         import serial
+        from serial.tools.list_ports import comports
     except ImportError:
-        parser.error("Install pyserial: python -m pip install pyserial")
+        parser.error(f"pyserialが必要です: {Path(sys.executable).stem} -m pip install pyserial")
     try:
-        with serial.Serial(args.port, 115200, timeout=0.15, write_timeout=5) as port:
+        name = find_port(comports) if args.port == "auto" else args.port
+        with serial.Serial(name, 115200, timeout=0.15, write_timeout=5) as port:
             try:
                 transfer(port, lines, store=args.store, save=args.save, timeout=args.timeout)
             except (KeyboardInterrupt, TimeoutError, RuntimeError, serial.SerialException):

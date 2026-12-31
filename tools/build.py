@@ -4,9 +4,12 @@ import argparse
 import json
 import os
 from pathlib import Path
+import platform
 import re
-import shutil
 import subprocess
+import sys
+
+import platform_support as host
 
 CORE = "1.6.0"
 LIBS = {"Servo": "1.3.0", "ArduinoBLE": "2.1.1"}
@@ -53,6 +56,7 @@ def patch_core(core):
 
 
 def main():
+    host.use_safe_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=PROFILES, default="combined")
     parser.add_argument("--toolchain", type=Path, default=ROOT / "build/arduino-toolchain")
@@ -63,15 +67,18 @@ def main():
     parser.add_argument("--direct-wifi", action="store_true", help="experimental direct Wi-Fi modem adapter")
     parser.add_argument("--full-math", action="store_true", help="use standard double-precision decimal/math functions")
     parser.add_argument("--native-backtrace", action="store_true", help="retain Arduino native HardFault diagnostics")
-    parser.add_argument("--port", help="upload the built image to this port")
+    parser.add_argument("--port", help="upload to this port: COM5, /dev/cu.usbmodem..., /dev/ttyACM0, or auto")
     args = parser.parse_args()
     sketch = args.sketch.resolve()
     if not (sketch / f"{sketch.name}.ino").is_file():
         parser.error(f"no sketch at {sketch}")
-    cli = shutil.which("arduino-cli")
+    cli = host.find_cli()
     if not cli:
-        parser.error("arduino-cli is needed; install Arduino CLI first")
+        parser.error("Arduino CLIが見つかりません。Arduino IDE 2、またはArduino CLIをインストールしてください。")
     tc = args.toolchain.resolve()
+    problem = host.check_toolchain_path(tc)
+    if problem:
+        parser.error(problem)
     tc.mkdir(parents=True, exist_ok=True)
     marker = tc / ".unopython-toolchain"
     if not marker.exists():
@@ -84,6 +91,11 @@ def main():
         "data": str(tc / "data"), "downloads": str(tc / "downloads"), "user": str(tc / "user")
     }}), encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith("ARDUINO_DIRECTORIES_")}
+    if sys.platform == "win32":
+        # The compiler's temporary files must not land in a user folder with a non-ASCII name.
+        temporary = tc / "tmp"
+        temporary.mkdir(exist_ok=True)
+        env["TMP"] = env["TEMP"] = str(temporary)
     def run(*parts):
         subprocess.run([cli, "--config-file", str(config), *map(str, parts)],
                        cwd=ROOT, env=env, check=True)
@@ -129,8 +141,24 @@ def main():
         "--build-property", f"compiler.c.extra_flags={c}",
         "--build-property", f"compiler.c.elf.extra_flags={link}", sketch)
     if args.port:
-        run("upload", "--fqbn", FQBN, "--port", args.port, "--input-dir", out, sketch)
+        port = args.port
+        if port == "auto":
+            listing = subprocess.run([cli, "--config-file", str(config), "board", "list", "--json"],
+                                     cwd=ROOT, env=env, check=True, stdout=subprocess.PIPE).stdout
+            port = host.only_board(host.boards_from_cli(listing.decode("utf-8")))
+            print(f"Port: {port}", flush=True)
+        run("upload", "--fqbn", FQBN, "--port", port, "--input-dir", out, sketch)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RuntimeError as exc:
+        sys.exit(f"UnoPython: {exc}")
+    except subprocess.CalledProcessError as exc:
+        print(f"\nコマンドが失敗しました（終了コード {exc.returncode}）。上のメッセージを確認してください。", file=sys.stderr)
+        rosetta = Path("/Library/Apple/usr/share/rosetta").exists()
+        for hint in host.failure_hints([ROOT, Path.cwd()], machine=platform.machine(), rosetta=rosetta,
+                                       uploading="upload" in exc.cmd):
+            print(f"- {hint}", file=sys.stderr)
+        sys.exit(1)

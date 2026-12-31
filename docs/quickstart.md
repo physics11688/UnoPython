@@ -27,14 +27,18 @@
 
 ### 方法B：軽量ファームウェアを使う（Wi-Fi＋BLE）
 
-Arduino CLIとPython 3をインストールしたPCで、リポジトリのルートに移動します。
+[Python 3](https://www.python.org/downloads/) と、Arduino IDE 2（またはArduino CLI）をインストールしたPCで、リポジトリのフォルダに移動します。ボードをUSBでつないでから、使っているOSの行を実行します。ボードを探し、ビルドして書き込みます。
 
-```sh
-arduino-cli board list
-python3 tools/build.py --port COM5
-```
+| OS | 開くアプリ | コマンド |
+|---|---|---|
+| Windows | PowerShell | `py tools/build.py --port auto` |
+| macOS | ターミナル | `python3 tools/build.py --port auto` |
+| Linux | ターミナル | `python3 tools/build.py --port auto` |
 
-Windowsで `python3` が見つからないなら `python` を使ってください。COM5は例です。macOSでは `/dev/cu.usbmodem...`、Linuxでは `/dev/ttyACM0` などになります。最初は固定バージョンのコアとライブラリを取得するので時間がかかります。普段のArduino IDEの環境は変更しません。
+ボードが見つからない、または複数つないでいるときは、`auto` の代わりにポート名を書きます。Windowsは `COM5`、macOSは `/dev/cu.usbmodem...`、Linuxは `/dev/ttyACM0` のような名前で、Arduino IDEの「ツール → ポート」で確認できます。最初は固定バージョンのコアとライブラリを取得するので時間がかかります。普段のArduino IDEの環境は変更しません。
+
+- **Windows**: リポジトリは `C:\UnoPython` のような短い英数字だけの場所に置いてください。長いパスや日本語を含むパスではビルドに失敗することがあります。
+- **macOS（M1以降）**: コンパイラがIntel版のため、Rosettaが必要です。まだなければ `softwareupdate --install-rosetta` を実行します。
 
 | ビルドの選択 | 指定 |
 |---|---|
@@ -94,11 +98,16 @@ print("done")
 PC上で作成したファイルは付属の転送ツールを使うと便利です。Arduino IDEのシリアルモニタを閉じ、リポジトリ直下で以下を実行します。
 
 ```sh
-python -m pip install pyserial
-python tools/upload.py COM5 examples/blink.py
+# Windows
+py -m pip install pyserial
+py tools/upload.py auto examples/blink.py
+
+# macOS / Linux
+python3 -m pip install pyserial
+python3 tools/upload.py auto examples/blink.py
 ```
 
-macOS/Linuxではポートを変更してください。v0.12では転送前に行数、文字数、制御文字、インデントなどをチェックし、ボードの起動に合わせて自動で同期します。長時間動くサーバーや無限ループは `--store` で転送だけ行い、シリアルモニタを開いて `:run` と入力すると起動できます。保存済みプログラムは電源投入時に自動実行されるため、まず有限回のコードを試してから保存してください。
+1行目は最初の1回だけ必要です。macOS/Linuxで `externally-managed-environment` と出たら、`python3 -m venv .venv` と `source .venv/bin/activate` を実行してからやり直します。`auto` の代わりにポート名も指定できます。v0.12では転送前に行数、文字数、制御文字、インデントなどをチェックし、ボードの起動に合わせて自動で同期します。長時間動くサーバーや無限ループは `--store` で転送だけ行い、シリアルモニタを開いて `:run` と入力すると起動できます。保存済みプログラムは電源投入時に自動実行されるため、まず有限回のコードを試してから保存してください。
 
 ## 6. REPL（対話画面）の操作
 

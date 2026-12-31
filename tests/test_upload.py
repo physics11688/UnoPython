@@ -88,6 +88,28 @@ class UploadTests(unittest.TestCase):
             self.execute(port, save=True)
         self.assertNotIn(b":save\n", port.commands)
 
+    def test_split_japanese_output(self):
+        class Bytewise(FakePort):
+            in_waiting = 1
+        port, writes = Bytewise(), []
+        port.rx.extend("温度 25度\n>>> ".encode())
+        class Console:  # like Windows, decodes every write on its own
+            buffer = property(lambda self: self)
+            write = staticmethod(lambda data: writes.append(data.decode("utf-8")))
+            flush = staticmethod(lambda: None)
+        with contextlib.redirect_stdout(Console()):
+            upload.wait_for(port, b">>> ", 5, True)
+        self.assertEqual("".join(writes), "温度 25度\n>>> ")
+
+    def test_auto_port(self):
+        from types import SimpleNamespace as Port
+        other = Port(device="COM1", vid=None, pid=None)
+        uno = Port(device="COM12", vid=0x2341, pid=0x1002)
+        self.assertEqual(upload.find_port(lambda: [other, uno]), "COM12")
+        for ports in ([other], [uno, Port(device="COM13", vid=0x2341, pid=0x006D)]):
+            with self.assertRaises(RuntimeError):
+                upload.find_port(lambda: ports)
+
     def test_legacy(self):
         port = FakePort(version="0.11")
         self.execute(port)
