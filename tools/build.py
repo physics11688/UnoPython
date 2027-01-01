@@ -66,6 +66,28 @@ def patch_core(core):
                     "static constexpr uint32_t RX_BUFFER_DIM = 513;")
 
 
+def patch_board_buffers(core, servo):
+    """Match board resources to the four Servo handles in UnoBoardIO."""
+    replace_checked(servo / "src/renesas/Servo.cpp",
+                    "#define SERVO_MAX_SERVOS            (_Nbr_16timers  * SERVOS_PER_TIMER)",
+                    "#ifdef UNOPYTHON_BOARD_BUFFERS\n#define SERVO_MAX_SERVOS 4\n"
+                    "#else\n#define SERVO_MAX_SERVOS (_Nbr_16timers * SERVOS_PER_TIMER)\n#endif")
+    # Keep storage assertions and Serial diagnostics. Only low-level debug
+    # lines can truncate. Never use the original hardcoded 256-byte clear
+    # with a smaller buffer, even on a previously patched toolchain.
+    path = core / "libraries/Storage/storage_common.h"
+    text = path.read_text(encoding="utf-8")
+    old = "memset(rns_storage_dbg_buf,0x00,256);"
+    new = "memset(rns_storage_dbg_buf,0,sizeof rns_storage_dbg_buf);"
+    if text.count(old) == 2 and new not in text:
+        path.write_text(text.replace(old, new), encoding="utf-8")
+    elif old in text or text.count(new) != 2:
+        raise RuntimeError("Unexpected Storage diagnostic buffer layout")
+    replace_checked(path, "#define STORAGE_BUFF_DIM 512",
+                    "#ifdef UNOPYTHON_BOARD_BUFFERS\n#define STORAGE_BUFF_DIM 128\n"
+                    "#else\n#define STORAGE_BUFF_DIM (512)\n#endif")
+
+
 def main():
     host.use_safe_output()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -136,7 +158,8 @@ def main():
     if small_radio:
         flags += ["-DUNOPYTHON_DIRECT_WIFI=1", "-DUNOPYTHON_DIRECT_BLE=1"]
     if args.omit_unused_globals or sketch == (ROOT / "UnoPython").resolve():
-        flags.append("-DUNOPYTHON_PRIMARY_WIRE_ONLY=1")
+        patch_board_buffers(core, tc / "user/libraries/Servo")
+        flags.extend(["-DUNOPYTHON_PRIMARY_WIRE_ONLY=1", "-DUNOPYTHON_BOARD_BUFFERS=1"])
         if small_radio:
             flags.append("-DUNOPYTHON_MODEM_ONLY=1")
     if not args.native_backtrace:
