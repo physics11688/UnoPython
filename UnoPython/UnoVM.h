@@ -89,6 +89,17 @@ public:
   void stopOutputs(){clearServos();stopTone();}
   bool execute(const char* source,bool interactive=false); // only reads source
   bool executeLong(const char* source,uint32_t* table,int entries);
+  // A program may also lie in several parts, in the order in which they run: whole
+  // lines of a text in Flash, and the lines that differ from it in RAM.
+  struct Text {
+    static const uint32_t RAM=0x4000;
+    const char *flash,*ram; const uint32_t* parts; int count;
+    static uint32_t part(size_t at,size_t length){return uint32_t(at)|uint32_t(length)<<15;}
+    static size_t length(uint32_t part){return part>>15;}
+    const char* at(uint32_t place) const{return (place&RAM?ram:flash)+(place&(RAM-1));}
+  };
+  bool executeText(const Text&,uint32_t* table,int entries);
+  static int codeLines(const Text&,int limit);
   // Lines that hold code, stopping once there are more than limit.
   static int codeLines(const char* source,int limit);
   struct MemoryUsage {uint16_t strings,peakStrings,bytes,peakBytes;uint8_t cells,peakCells;};
@@ -210,7 +221,7 @@ private:
     int block() const{return bits>>23;}
     void setBlock(int line){bits=(bits&0x7fffffu)|(uint32_t(line)<<23);}
   };
-  static_assert(LONG_SOURCE<=32768 && LONG_LINES<512 && MAXLINE<=256,"packed line range");
+  static_assert(LONG_SOURCE<=int(Text::RAM) && LONG_LINES<512 && MAXLINE<=256,"packed line range");
   struct Func { uint16_t name,args[4]; uint8_t argc,owner; uint16_t first,end; };
   enum Flow {NORMAL,BREAK,CONTINUE,RETURN,FAILED};
   struct Result { Flow flow; Val value; };
@@ -220,7 +231,8 @@ private:
   static_assert(FUNC_ID+FUNCS<=M_SQRT,"function numbers");
   Val globals[GLOBALS]; uint16_t globalNames[GLOBALS]; uint8_t globalCount;
   Frame frames[3]; uint8_t frameCount;
-  Line* lines=nullptr; const char* sourceBase=nullptr; int lineCount=0;
+  Line* lines=nullptr; Text source={}; int lineCount=0;
+  const char* lineText(int i) const{return source.at(lines[i].offset());}
   Func funcs[FUNCS]; uint8_t funcCount; uint32_t runGeneration=0;
   struct ClassDef {uint16_t name; uint8_t base;};
   ClassDef classes[3];uint8_t classCount=0;
@@ -261,8 +273,8 @@ private:
   bool get(const char*,Val&);
   Val* variableSlot(const char*);
   bool set(const char*,Val);
-  bool prepare(const char*,int entries);
-  bool execute(const char*,Line* table,int entries,size_t limit,bool interactive);
+  bool prepare(int entries);
+  bool execute(const Text&,Line* table,int entries,size_t limit,bool interactive);
   int physicalLine(int) const;
   int blockEnd(int,int);
   Result run(int,int,int,bool);

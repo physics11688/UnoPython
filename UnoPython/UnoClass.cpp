@@ -45,7 +45,7 @@ UnoVM::Result UnoVM::classStatement(int& i,int last,int indent,const char* p){
  for(int j=i;j<stop;){
   currentLine=j;
   if(lines[j].indent()!=bodyIndent)return failure("unexpected class indentation");
-  const char* q=sourceBase+lines[j].offset();
+  const char* q=lineText(j);
   if(word(q,"def")){int next;if(!defineFunction(j,stop,bodyIndent,q,(uint8_t)(id+1),next))return failure();j=next;}
   else if(word(q,"pass")&&end(q))j++;
   else{return failure("class body supports methods and pass only");}

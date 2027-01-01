@@ -111,7 +111,7 @@ UnoVM::Result UnoVM::tryStatement(int& i,int last,int indent,const char* p){
  if(!colon(p)||bodyEnd==i||bodyEnd>last)return failure("expected try: and indented block");
  int pos=bodyEnd,elsePos=-1,finallyPos=-1,handlers=0;bool bare=false;
  while(pos<last&&lines[pos].indent()==indent){
-  const char* q=sourceBase+lines[pos].offset();int next=blockEnd(pos+1,indent);
+  const char* q=lineText(pos);int next=blockEnd(pos+1,indent);
   if(word(q,"except")){
    if(bare||elsePos>=0||finallyPos>=0)return failure("invalid except clause order");
    if(symbol(q,":")){bare=true;if(!end(q))return failure("unexpected text after except");}
@@ -130,7 +130,7 @@ UnoVM::Result UnoVM::tryStatement(int& i,int last,int indent,const char* p){
  Result result=run(head+1,bodyEnd,lines[head+1].indent(),false);
  if(err&&errKind!=E_INTERRUPT){
   for(int j=bodyEnd;j<pos&&handlers;j=blockEnd(j+1,indent),handlers--){
-   const char* q=sourceBase+lines[j].offset();word(q,"except");
+   const char* q=lineText(j);word(q,"except");
    int kind=E_ANY;char alias[24]={};
    if(!symbol(q,":")){char name[24];identifier(q,name,sizeof name);kind=exceptionKind(name);if(word(q,"as"))identifier(q,alias,sizeof alias);}
    if(kind==E_ANY||kind==errKind){

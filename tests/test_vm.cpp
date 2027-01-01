@@ -386,6 +386,13 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
   assert(run(std::string("#")+std::string(150,'c')+"\n"+std::string(16000,'\n')+"print(7)")&&io.out=="7\n");
   assert(!run(std::string(UnoVM::LONG_SOURCE,'\n'))&&strstr(vm.error(),"too large"));
   assert(UnoVM::codeLines("a\n\n # x\nb # '\n'#'\n",96)==3&&UnoVM::codeLines(source.c_str(),96)==97);
+  // The same program in parts: lines of the first text, used again or left out, and lines from elsewhere.
+  {const char *a="# a\nx=1\ndef f(y):\n    return y+1\nx=f(x)\nprint(x)\n",*b="\nx=f(x)*10 # b\nprint(nope)\n";using T=UnoVM::Text;
+   uint32_t parts[]={T::part(0,40),T::part(T::RAM,15),T::part(33,7),T::part(40,9),T::part(T::RAM+15,12),T::part(0,4)};
+   io.out.clear();assert(vm.executeText({a,b,parts,4},table,512)&&io.out=="31\n");assert(UnoVM::codeLines(T{a,b,parts,6},96)==8);
+   io.out.clear();assert(!vm.executeText({a,b,parts,6},table,512)&&io.out=="31\n"&&vm.errorLine()==10);
+   uint32_t again[]={T::part(40,0),T::part(0,4),T::part(0,4),T::part(4,4),T::part(0,8),T::part(40,9),T::part(40,9),T::part(T::RAM+15,12)};
+   io.out.clear();assert(!vm.executeText({a,b,again,8},table,512)&&io.out=="1\n1\n"&&vm.errorLine()==8);}
   munmap(page,UnoVM::LONG_SOURCE+1);test("print(8)","8\n");}
  // Literal bytes reuse must not alias mutable NeoPixel buffers.
  vm.reset();test("from neopixel import NeoPixel\na=b'abc'\nn=NeoPixel(6,1)\nn[0]=(97,98,99)\nb=b'abc'\nn[0]=(1,2,3)\nprint(a,b,n[0])","b'abc' b'abc' [1, 2, 3]\n");

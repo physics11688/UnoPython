@@ -260,16 +260,21 @@ int UnoVM::codeLines(const char* p,int limit){
  while(*p&&n<=limit)n+=codeLine(p,first,stop,eol);
  return n;
 }
+int UnoVM::codeLines(const Text& text,int limit){
+ int n=0;const char *first,*stop,*eol;
+ for(int i=0;i<text.count;i++)for(const char *p=text.at(text.parts[i]),*last=p+Text::length(text.parts[i]);p<last&&n<=limit;)n+=codeLine(p,first,stop,eol);
+ return n;
+}
 // Describe each line that holds code. Finding the ends of the blocks takes linear
 // time: the blocks still open are linked through the field that later holds the end.
-bool UnoVM::prepare(const char* source,int entries){
- sourceBase=source;lineCount=0;int physical=0;const char* p=source;
+bool UnoVM::prepare(int entries){
+ lineCount=0;int physical=0;
  auto refuse=[&](const char* why){fail(why);errLine=physical;return false;};
  constexpr int none=511;int open=none;
  auto close=[&](int indent){
   while(open!=none&&lines[open].indent()>=indent){int outer=lines[open].block();lines[open].setBlock(lineCount);open=outer;}
  };
- while(*p){
+ for(int i=0;i<source.count;i++)for(const char *from=source.at(source.parts[i]),*p=from,*last=p+Text::length(source.parts[i]);p<last;){
   const char *start=p,*first,*stop,*eol;physical++;
   bool code=codeLine(p,first,stop,eol);
   if(eol-start>=MAXLINE)return refuse("line too long (191 bytes max)");
@@ -277,7 +282,7 @@ bool UnoVM::prepare(const char* source,int entries){
   if(!code)continue;
   if(lineCount==entries)return refuse(entries==MAXLINES?"maximum 96 nonempty lines":"maximum 500 nonempty lines");
   int indent=int(first-start);close(indent);
-  lines[lineCount].bits=uint32_t(first-source)|uint32_t(indent)<<15;
+  lines[lineCount].bits=((source.parts[i]&0x7fffu)+uint32_t(first-from))|uint32_t(indent)<<15;
   lines[lineCount].setBlock(open);open=lineCount++;
  }
  close(0);
@@ -285,25 +290,37 @@ bool UnoVM::prepare(const char* source,int entries){
 }
 // The line number an editor shows, for a line of the table.
 int UnoVM::physicalLine(int line) const{
- int n=1;if(line>=0&&line<lineCount)for(const char* p=sourceBase+lines[line].offset();p>sourceBase;)n+=*--p=='\n';
+ int n=0;if(line<0||line>=lineCount)return 1;
+ const char *first,*stop,*eol;
+ // Count, as a text may use the same place of the Flash more than once.
+ for(int i=0;i<source.count;i++)for(const char *p=source.at(source.parts[i]),*last=p+Text::length(source.parts[i]);p<last;){
+  n++;if(codeLine(p,first,stop,eol)&&!line--)return n;
+ }
  return n;
 }
 int UnoVM::blockEnd(int first,int parent){if(first>0&&first<=lineCount&&lines[first-1].indent()==parent)return lines[first-1].block();int j=first;while(j<lineCount&&lines[j].indent()>parent)j++;return j;}
-bool UnoVM::executeLong(const char* source,uint32_t* table,int entries){
+bool UnoVM::executeLong(const char* text,uint32_t* table,int entries){
+ const size_t length=strlen(text);const uint32_t whole=Text::part(0,length<size_t(LONG_SOURCE)?length:size_t(LONG_SOURCE));
+ return executeText({text,nullptr,&whole,1},table,entries);
+}
+bool UnoVM::executeText(const Text& text,uint32_t* table,int entries){
  static_assert(sizeof(Line)==sizeof(uint32_t),"one word per line");
- return execute(source,reinterpret_cast<Line*>(table),entries<LONG_LINES?entries:LONG_LINES,LONG_SOURCE,false);
+ return execute(text,reinterpret_cast<Line*>(table),entries<LONG_LINES?entries:LONG_LINES,LONG_SOURCE,false);
 }
 // Apart from the function below, whose callers must not pay for this table.
-__attribute__((noinline)) bool UnoVM::execute(const char* source,bool interactive){Line table[MAXLINES];return execute(source,table,MAXLINES,SOURCE,interactive);}
-__attribute__((noinline)) bool UnoVM::execute(const char* source,Line* table,int entries,size_t limit,bool interactive){lines=table;lineCount=0;io.beginRun();clearIRQ();webId=0;routeCount=0;funcCount=classCount=0;compactStrings();stringPeak=used;bytePeak=byteHigh;cellPeak=cellCount;if(++runGeneration==0)++runGeneration;webRunning=false;err=nullptr;errLine=0;currentLine=0;exprDepth=blockDepth=0;frameCount=funcCount=0;if(strlen(source)>=limit)return fail("source too large");if(!prepare(source,entries)||!lineCount){lines=nullptr;lineCount=0;return !err;}Result r=run(0,lineCount,0,interactive);if(!err&&r.flow!=NORMAL)fail("break/continue/return outside appropriate block");clearIRQ();if(err&&errKind==E_INTERRUPT)stopOutputs();webId=0;routeCount=0;collect();lines=nullptr;lineCount=0;return !err;}
+__attribute__((noinline)) bool UnoVM::execute(const char* text,bool interactive){
+ Line table[MAXLINES];const size_t length=strlen(text);const uint32_t whole=Text::part(0,length<size_t(SOURCE)?length:size_t(SOURCE));
+ return execute({text,nullptr,&whole,1},table,MAXLINES,SOURCE,interactive);
+}
+__attribute__((noinline)) bool UnoVM::execute(const Text& text,Line* table,int entries,size_t limit,bool interactive){lines=table;source=text;size_t total=0;for(int i=0;i<text.count;i++)total+=Text::length(text.parts[i]);lineCount=0;io.beginRun();clearIRQ();webId=0;routeCount=0;funcCount=classCount=0;compactStrings();stringPeak=used;bytePeak=byteHigh;cellPeak=cellCount;if(++runGeneration==0)++runGeneration;webRunning=false;err=nullptr;errLine=0;currentLine=0;exprDepth=blockDepth=0;frameCount=funcCount=0;if(total>=limit)return fail("source too large");if(!prepare(entries)||!lineCount){lines=nullptr;lineCount=0;return !err;}Result r=run(0,lineCount,0,interactive);if(!err&&r.flow!=NORMAL)fail("break/continue/return outside appropriate block");clearIRQ();if(err&&errKind==E_INTERRUPT)stopOutputs();webId=0;routeCount=0;collect();lines=nullptr;lineCount=0;return !err;}
 UnoVM::Result UnoVM::run(int first,int last,int indent,bool interactive){if(++blockDepth>12){--blockDepth;return failure("block nesting limit");}if(io.stackLow()){--blockDepth;return failure("not enough memory for this nesting");}Result r={NORMAL,val()};for(int i=first;i<last&&!err;){currentLine=i;if(io.interrupted()){fail("KeyboardInterrupt");break;}dispatchIRQ();if(err)break;if(lines[i].indent()!=indent){fail("unexpected indentation");break;}r=statement(i,last,indent,interactive);if(r.flow!=NORMAL)break;maybeCompactStrings();}--blockDepth;if(err)r.flow=FAILED;return r;}
 UnoVM::Val UnoVM::functionCall(int index,Val* a,int n){if(index>=funcCount)return failed("function is only valid in its source run");Func& f=funcs[index];if(f.owner&&(n<1||!instanceOf(a[0],f.owner-1)))return failed("method requires an instance of its class");if(n!=f.argc)return failed("wrong number of function arguments");if(frameCount>=3)return failed("function call depth limit");int saved=currentLine;Frame& frame=frames[frameCount++];frame.count=0;for(int i=0;i<n;i++)set(strings+f.args[i],a[i]);Result r=run(f.first,f.end,lines[f.first].indent(),false);for(auto& g:frame.vars)g=val();frame.count=0;frameCount--;currentLine=saved;if(r.flow==BREAK||r.flow==CONTINUE)fail("loop control outside loop");return r.flow==RETURN?r.value:val();}
-UnoVM::Result UnoVM::statement(int& i,int last,int indent,bool interactive){const int start=i++;const char* p=sourceBase+lines[start].offset();ws(p);Result ok={NORMAL,val()};
+UnoVM::Result UnoVM::statement(int& i,int last,int indent,bool interactive){const int start=i++;const char* p=lineText(start);ws(p);Result ok={NORMAL,val()};
   auto body=[&](int head,int& stop)->bool{stop=blockEnd(head+1,indent);if(stop==head+1||stop>last)return fail("expected indented block");return true;};
   if(*p=='c'&&word(p,"class"))return classStatement(i,last,indent,p);
   if(*p=='t'&&word(p,"try"))return tryStatement(i,last,indent,p);
   if(*p=='r'&&word(p,"raise"))return raiseStatement(p);
-  if(*p=='i'&&word(p,"if")){bool taken=false;int h=start;bool isElse=false;while(true){currentLine=h;bool take=false;if(isElse){if(!colon(p))return failure("expected :");take=!taken;}else{Parser q(*this,p);Val v=q.expr(!taken);if(!err&&!colon(q.p))fail("expected :");if(err)return failure();take=!taken&&truth(v);}int stop;if(!body(h,stop))return failure();i=stop;if(take){taken=true;Result r=run(h+1,stop,lines[h+1].indent(),false);if(r.flow!=NORMAL)return r;}if(isElse||i>=last||lines[i].indent()!=indent)break;const char* next=sourceBase+lines[i].offset();if(word(next,"elif")){h=i;p=next;}else if(word(next,"else")){h=i;p=next;isElse=true;}else break;}return ok;}
+  if(*p=='i'&&word(p,"if")){bool taken=false;int h=start;bool isElse=false;while(true){currentLine=h;bool take=false;if(isElse){if(!colon(p))return failure("expected :");take=!taken;}else{Parser q(*this,p);Val v=q.expr(!taken);if(!err&&!colon(q.p))fail("expected :");if(err)return failure();take=!taken&&truth(v);}int stop;if(!body(h,stop))return failure();i=stop;if(take){taken=true;Result r=run(h+1,stop,lines[h+1].indent(),false);if(r.flow!=NORMAL)return r;}if(isElse||i>=last||lines[i].indent()!=indent)break;const char* next=lineText(i);if(word(next,"elif")){h=i;p=next;}else if(word(next,"else")){h=i;p=next;isElse=true;}else break;}return ok;}
   if(*p=='w'&&word(p,"while")){int stop;if(!body(start,stop))return failure();i=stop;while(!err){maybeCompactStrings();currentLine=start;if(io.interrupted()){fail("KeyboardInterrupt");break;}Parser q(*this,p);Val v=q.expr();if(!err&&!colon(q.p))fail("expected :");if(err||!truth(v))break;Result r=run(start+1,stop,lines[start+1].indent(),false);if(r.flow==BREAK)break;if(r.flow==RETURN||r.flow==FAILED)return r;}return err?failure():ok;}
   if(*p=='f'&&word(p,"for")){char name[24];if(!identifier(p,name,sizeof(name))||!word(p,"in") )return failure("expected for name in iterable:");const char* saved=p;if(!word(p,"range")||!symbol(p,"(")){p=saved;Parser q(*this,p);Val iterable=q.expr();if(!err&&!colon(q.p))fail("expected :");if(err)return failure();if(length(iterable)<0)return failure("for expects an iterable");int stop;if(!body(start,stop))return failure();i=stop;int initial=length(iterable);Val* loopVar=nullptr;for(int j=0;j<length(iterable);j++){maybeCompactStrings(&iterable);currentLine=start;if(io.interrupted())return failure("KeyboardInterrupt");if(iterable.t==DICT&&iterable.col()->len!=initial)return failure("dictionary changed size during iteration");Val item=(iterable.t==LIST||iterable.t==DICT)?iterationItem(iterable,j):index(iterable,j);if(err)return failure();if(!loopVar)loopVar=variableSlot(name);if(!loopVar)return failure();*loopVar=item;Result r=run(start+1,stop,lines[start+1].indent(),false);if(r.flow==BREAK)break;if(r.flow==RETURN||r.flow==FAILED)return r;if(iterable.t==DICT&&iterable.col()->len!=initial)return failure("dictionary changed size during iteration");}return ok;}Parser q(*this,p);Val a[3];int n=0;do{if(n==3)return failure("range expects 1..3 arguments");a[n++]=q.expr();}while(!err&&symbol(q.p,","));if(err)return failure();if(!symbol(q.p,")")||!colon(q.p))return failure("expected ): after range");for(int j=0;j<n;j++)if(!whole(a[j]))return failure("range expects integers");int64_t x=n==1?0:a[0].integer(),limit=a[n==1?0:1].integer(),step=n==3?a[2].integer():1;if(!step)return failure("range step cannot be zero");int stop;if(!body(start,stop))return failure();i=stop;Val* loopVar=nullptr;for(;step>0?x<limit:x>limit;x+=step){maybeCompactStrings();currentLine=start;if(io.interrupted())return failure("KeyboardInterrupt");if(!loopVar)loopVar=variableSlot(name);if(!loopVar)return failure();*loopVar=intVal((int32_t)x);Result r=run(start+1,stop,lines[start+1].indent(),false);if(r.flow==BREAK)break;if(r.flow==RETURN||r.flow==FAILED)return r;}return ok;}
   if(*p=='d'&&word(p,"def")){if(indent||frameCount)return failure("only top-level def supported");return defineFunction(start,last,indent,p,0,i)?ok:failure();}
