@@ -85,6 +85,48 @@ void arduino::serialEventRun(void) {
                     + tail.replace("_SerialUSB SerialUSB;", "_SerialUSB  SerialUSB;") + "\n#endif")
 
 
+def patch_primary_buses(core):
+    """Only for UnoBoardIO's controller-only Wire and fixed SPI object."""
+    # Check the actual pin tables before specializing. cfg_pins picks the
+    # first matching IIC pair. SPI is forced to the dedicated peripheral.
+    variant = core / "variants/UNOWIFIR4"
+    mux = (variant / "pinmux.inc").read_text(encoding="utf-8")
+    pins = (variant / "pins_arduino.h").read_text(encoding="utf-8")
+    if not re.search(r"#define\s+FORCE_SPI_MODE\s+\(MODE_SPI\)", pins):
+        raise RuntimeError("Unexpected SPI mode for UNO R4 WiFi")
+    for pin, signal in (("P101", "SDA"), ("P100", "SCL")):
+        entry = re.search(r"const uint16_t " + pin + r"\[\] = \{([^}]*)\}", mux)
+        if not entry or "PIN_" + signal + "|CHANNEL_1," not in entry[1].split("SCI_CHANNEL")[0]:
+            raise RuntimeError("Unexpected primary I2C pin mapping")
+
+    # Keep the core's pin setup, timing and interrupt management. After
+    # verifying its choice, the optimizer can discard alternate drivers.
+    replace_checked(core / "libraries/Wire/Wire.cpp",
+                    "  init_ok &= cfg_pins(max_index);",
+                    """  init_ok &= this->cfg_pins(max_index);
+#ifdef UNOPYTHON_PRIMARY_BUSES
+  static_assert(WIRE_SDA_PIN == 18 && WIRE_SCL_PIN == 19, "Unexpected Wire pins");
+  if (!init_ok || !this->is_master || this->is_sci || channel != 1) {
+    init_ok = false;
+    return;
+  }
+  constexpr bool is_master = true, is_sci = false;
+#endif""")
+    replace_checked(core / "libraries/SPI/SPI.cpp",
+                    "  _is_sci = cfg_is_sci;",
+                    """#ifdef UNOPYTHON_PRIMARY_BUSES
+  static_assert(FORCE_SPI_MODE == MODE_SPI, "Unexpected SPI mode");
+  static_assert(PIN_SPI_MISO == 12 && PIN_SPI_MOSI == 11 && PIN_SPI_SCK == 13, "Unexpected SPI pins");
+  if (!cfg_pins_ok || cfg_is_sci) {
+    _is_initialized = false;
+    return;
+  }
+  _is_sci = false;
+#else
+  this->_is_sci = cfg_is_sci;
+#endif""")
+
+
 def patch_board_buffers(core, servo):
     """Match board resources to the four Servo handles in UnoBoardIO."""
     replace_checked(servo / "src/renesas/Servo.cpp",
@@ -118,6 +160,8 @@ def main():
     parser.add_argument("--official-radio", action="store_true", help="use the larger WiFiS3 and ArduinoBLE libraries for Wi-Fi and BLE")
     parser.add_argument("--direct-radio", action="store_true", help=argparse.SUPPRESS)  # now the default
     parser.add_argument("--omit-unused-globals", action="store_true", help="embedding sketch does not reference Wire1 or the global WiFi wrapper")
+    parser.add_argument("--keep-bus-drivers", action="store_true",
+                        help="retain alternate SPI, I2C and target-mode drivers")
     parser.add_argument("--keep-native-usb", action="store_true",
                         help="retain the unused SerialUSB object in addition to the stock UART bridge")
     parser.add_argument("--thumb-math", action="store_true", help="experimental Cortex-M4 checked integer assembly")
@@ -181,6 +225,9 @@ def main():
         flags += ["-DUNOPYTHON_DIRECT_WIFI=1", "-DUNOPYTHON_DIRECT_BLE=1"]
     if args.omit_unused_globals or sketch == (ROOT / "UnoPython").resolve():
         patch_board_buffers(core, tc / "user/libraries/Servo")
+        if not args.keep_bus_drivers:
+            patch_primary_buses(core)
+            flags.append("-DUNOPYTHON_PRIMARY_BUSES=1")
         if not args.keep_native_usb:
             patch_bridge_serial(core)
             flags.append("-DUNOPYTHON_BRIDGE_ONLY=1")

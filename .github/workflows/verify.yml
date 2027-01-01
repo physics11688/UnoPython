@@ -116,7 +116,10 @@ jobs:
             grep -E " $uart([.]|$)" compact-symbols.txt
           done
           grep -E ' (SerialUSB|_cdcd_itf|_hidd_itf|_dcd|_usbd_dev)' compact-symbols.txt || true
-          python3 tools/build.py --keep-native-usb --toolchain "$RUNNER_TEMP/uno-toolchain" --output "$RUNNER_TEMP/usb-reference"
+          grep -E ' (R_IIC_MASTER_Open|R_SPI_Open|R_SCI_SPI_Open|R_SCI_I2C_Open|R_IIC_SLAVE_Open)' compact-symbols.txt || true
+          grep ' Wire$' compact-symbols.txt
+          grep ' SPI$' compact-symbols.txt
+          python3 tools/build.py --keep-bus-drivers --keep-native-usb --toolchain "$RUNNER_TEMP/uno-toolchain" --output "$RUNNER_TEMP/usb-reference"
           ref=$(find "$RUNNER_TEMP/usb-reference" -name '*.elf' -print -quit)
           "$nm" -S -C -t d "$ref" > usb-reference.txt
           grep ' _cdcd_itf' usb-reference.txt
