@@ -314,7 +314,16 @@ private:
   static int position(const char* name,const char* words);
   bool enterExpr();
   void compactStrings(Val* root=nullptr);
-  void maybeCompactStrings(Val* root=nullptr){if(blockDepth==1&&!frameCount&&used>sizeof(strings)*3/4)compactStrings(root);}
+  void maybeCompactStrings(Val* root=nullptr){
+    if(blockDepth!=1 || frameCount)return;
+    size_t capacity=sizeof(strings);
+#if UNOPYTHON_SHARED_POOLS
+    // A full byte pool leaves 896 bytes for strings. Waiting for the
+    // normal 1536-byte threshold would never reclaim temporary strings.
+    capacity-=byteHigh;
+#endif
+    if(used>capacity*3/4)compactStrings(root);
+  }
   Val scalarString(Val);
   bool truth(const Val&);
   bool numeric(const Val&);

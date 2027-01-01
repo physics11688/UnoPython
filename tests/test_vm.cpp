@@ -311,6 +311,8 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  error("c=s.read(129)","bytes pool full");
  test("c=s.read(128)\nprint(len(c),c[127])","128 255\n");
 #if UNOPYTHON_SHARED_POOLS
+ // Temporary strings must be reclaimed even with 1152 live bytes.
+ test("for i in range(1000):\n    label=str(i)\nprint(label,a[511],b[0],c[127])","999 250 5 255\n");
  // Fill from either end. Rejected allocations must not corrupt live data.
  std::string fill;
  for(int i=0;i<8;i++)fill+="txt"+std::to_string(i)+"='"+std::string(140,'A'+i)+"'\n";
