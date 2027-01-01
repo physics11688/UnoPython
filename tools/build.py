@@ -66,6 +66,25 @@ def patch_core(core):
                     "static constexpr uint32_t RX_BUFFER_DIM = 513;")
 
 
+def patch_bridge_serial(core):
+    """The stock R4 WiFi NO_USB configuration routes Serial via UART1."""
+    # The core links its entire archive. Constructing SerialUSB retains its
+    # vtable and TinyUSB even though the stock ESP32 bridge owns the port.
+    # Leave all three UARTs and their RX buffers alone. Keep the original
+    # code available to other sketches sharing this private toolchain.
+    path = core / "cores/arduino/usb/SerialUSB.cpp"
+    tail = """_SerialUSB SerialUSB;
+
+void arduino::serialEventRun(void) {
+    if (serialEvent && SerialUSB.available()) {
+        serialEvent();
+    }
+}"""
+    replace_checked(path, tail,
+                    "#if !defined(UNOPYTHON_BRIDGE_ONLY) || !defined(NO_USB) || !defined(ARDUINO_UNOR4_WIFI)\n"
+                    + tail.replace("_SerialUSB SerialUSB;", "_SerialUSB  SerialUSB;") + "\n#endif")
+
+
 def patch_board_buffers(core, servo):
     """Match board resources to the four Servo handles in UnoBoardIO."""
     replace_checked(servo / "src/renesas/Servo.cpp",
@@ -99,6 +118,8 @@ def main():
     parser.add_argument("--official-radio", action="store_true", help="use the larger WiFiS3 and ArduinoBLE libraries for Wi-Fi and BLE")
     parser.add_argument("--direct-radio", action="store_true", help=argparse.SUPPRESS)  # now the default
     parser.add_argument("--omit-unused-globals", action="store_true", help="embedding sketch does not reference Wire1 or the global WiFi wrapper")
+    parser.add_argument("--keep-native-usb", action="store_true",
+                        help="retain the unused SerialUSB object in addition to the stock UART bridge")
     parser.add_argument("--thumb-math", action="store_true", help="experimental Cortex-M4 checked integer assembly")
     parser.add_argument("--full-math", action="store_true", help="use standard double-precision decimal/math functions")
     parser.add_argument("--native-backtrace", action="store_true", help="retain Arduino native HardFault diagnostics")
@@ -160,6 +181,9 @@ def main():
         flags += ["-DUNOPYTHON_DIRECT_WIFI=1", "-DUNOPYTHON_DIRECT_BLE=1"]
     if args.omit_unused_globals or sketch == (ROOT / "UnoPython").resolve():
         patch_board_buffers(core, tc / "user/libraries/Servo")
+        if not args.keep_native_usb:
+            patch_bridge_serial(core)
+            flags.append("-DUNOPYTHON_BRIDGE_ONLY=1")
         flags.extend(["-DUNOPYTHON_PRIMARY_WIRE_ONLY=1", "-DUNOPYTHON_BOARD_BUFFERS=1"])
         if small_radio:
             flags.append("-DUNOPYTHON_MODEM_ONLY=1")

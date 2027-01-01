@@ -106,6 +106,20 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/thumb-test"
           "$RUNNER_TEMP/thumb-test/bin/python" -m pip install --only-binary=:all: unicorn==2.1.4
           "$RUNNER_TEMP/thumb-test/bin/python" tests/check_thumb.py "$entry"
+      - name: Check the R4 WiFi console and compare native USB retention
+        if: matrix.profile == 'combined'
+        run: |
+          nm=$(find "$RUNNER_TEMP/uno-toolchain" -name arm-none-eabi-nm -print -quit)
+          elf=$(find "$RUNNER_TEMP/firmware" -name '*.elf' -print -quit)
+          "$nm" -S -C -t d "$elf" > compact-symbols.txt
+          for uart in _UART1_ _UART2_ _UART3_; do
+            grep -E " $uart([.]|$)" compact-symbols.txt
+          done
+          grep -E ' (SerialUSB|_cdcd_itf|_hidd_itf|_dcd|_usbd_dev)' compact-symbols.txt || true
+          python3 tools/build.py --keep-native-usb --toolchain "$RUNNER_TEMP/uno-toolchain" --output "$RUNNER_TEMP/usb-reference"
+          ref=$(find "$RUNNER_TEMP/usb-reference" -name '*.elf' -print -quit)
+          "$nm" -S -C -t d "$ref" > usb-reference.txt
+          grep ' _cdcd_itf' usb-reference.txt
       - name: Enforce firmware size budget
         run: |
           python3 - <<'PYCODE'
