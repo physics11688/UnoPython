@@ -1,6 +1,18 @@
 #include <sys/mman.h>
 #include "mock_io.h"
 int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const char* expected,bool interactive=false){char b[UnoVM::SOURCE];strcpy(b,code);io.out.clear();if(!vm.execute(b,interactive)){std::cerr<<"Unexpected error line "<<vm.errorLine()<<": "<<vm.error()<<"\n"<<code;abort();}assert(!strcmp(b,code));if(io.out!=expected){std::cerr<<"Expected: "<<expected<<"Actual: "<<io.out;abort();}count++;};auto error=[&](const char* code,const char* expected){char b[UnoVM::SOURCE];strcpy(b,code);if(vm.execute(b)||!strstr(vm.error(),expected)){std::cerr<<"Expected error "<<expected<<" got "<<(vm.error()?vm.error():"none")<<"\n"<<code;abort();}assert(!strcmp(b,code));count++;};
+ // Repeated leaf assignments reuse metadata only for this source run.
+ vm.reset();
+ test("x=2\nfor i in range(4):\n    x += 3\n    x*=2\n    x -= 1\n    x%=17\nprint(x)","5\n");
+ test("x=16\nfor i in range(3):\n    x /= 2\nprint(x)","2.0\n");
+ test("for i in range(4):\n    abcdefghijklm = i\n    abcdefghijklmn = i*2\nprint(abcdefghijklm,abcdefghijklmn)","3 6\n");
+ test("x=100\ndef inner(x):\n    for i in range(3):\n        x+=1\n    return x\nfor i in range(3):\n    y=inner(i)\nprint(x,y)","100 5\n");
+ test("x='a'\nfor i in range(4):\n    x+='b'\nprint(x)","abbbb\n");
+ test("for i in range(4):\n    z=[x for x in range(i)]\nprint(z,x)","[0, 1, 2] abbbb\n");
+ test("x=0\nfor i in range(5):\n    x+=i","");
+ test("print(x)","10\n");
+ error("x=10\nfor i in range(3):\n    x/=2-i","division by zero");
+ error("for i in range(2):\n    if True:\n    pass","expected indented block");
  vm.reset();
  test("a=4\nb=7\na=b\nb=9\nprint(a,b)","7 9\n");
  test("def swap(a,b):\n    c=a\n    a=b\n    b=c\n    print(a,b)\nswap(a,b)\nprint(a,b)","9 7\n7 9\n");

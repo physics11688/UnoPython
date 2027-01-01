@@ -224,7 +224,8 @@ private:
   bool syncClock();uint32_t clockNow();
   int8_t irqHandlers[2]={-1,-1};bool inIRQ=false;void clearIRQ();void dispatchIRQ();
   // Four bytes describe a line of code: where it starts, its indentation and the
-  // line after its block. A line ends at \n, # or NUL, so the source stays as it is.
+  // line after its block (leaf lines reuse this field for assignments).
+  // A line ends at \n, # or NUL, so the source stays as it is.
   struct Line {
     uint32_t bits;
     uint16_t offset() const{return bits&0x7fffu;}
@@ -285,6 +286,7 @@ private:
   const char* cstr(const Val&);
   void show(Val,bool repr=false,int depth=0);
   bool get(const char*,Val&);
+  Result assignLine(int,const char*,const char*,char,Val*);
   Val* variableSlot(const char*);
   bool set(const char*,Val);
   bool prepare(int entries);
@@ -313,6 +315,10 @@ private:
     Val expr(bool=true); Val logicOr(bool); Val logicAnd(bool); Val logicNot(bool);
     Val comparison(bool); Val sum(bool); Val product(bool); Val unary(bool); Val power(bool); Val atom(bool); Val literal(bool); void tuple(Val&,bool);
     bool hasComprehension(char) const; Val comprehension(bool,bool);
-    Val calc(const Val&,const Val&,const char*); Val compare(const Val&,const Val&,const char*);
+    // Single-character arithmetic uses its own character code.
+    enum : char { FloorDiv=1, Power };
+    enum Comparison : uint8_t { NoOp, Eq, Ne, Lt, Le, Gt, Ge, In, NotIn };
+    Val calc(const Val&,const Val&,char);
+    bool compare(const Val&,const Val&,Comparison);
   };
 };

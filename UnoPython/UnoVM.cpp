@@ -159,7 +159,7 @@ case M_FLOOR:y=floor(x);break;case M_CEIL:y=0-floor(-x);break;}bool integer=id==
       }
     }else for(int i=0,count=length(a[0]);i<count&&!err;i++){Val item=index(a[0],i);if(!err)addItem(out,item,val());}
   }return err?val():out;}
-  if(id==SUM_C){if(n!=1||a[0].t!=LIST)return failed("sum expects a list");Val total=intVal(0);Parser q(*this,"");for(int cell=a[0].col()->head;cell!=CELL_END&&!err;cell=links[cell]){const Val& item=cells[cell];if(!numeric(item))return failed("sum expects numeric items");total=q.calc(total,item,"+");}return total;}
+  if(id==SUM_C){if(n!=1||a[0].t!=LIST)return failed("sum expects a list");Val total=intVal(0);Parser q(*this,"");for(int cell=a[0].col()->head;cell!=CELL_END&&!err;cell=links[cell]){const Val& item=cells[cell];if(!numeric(item))return failed("sum expects numeric items");total=q.calc(total,item,'+');}return total;}
   if(id==PRINT){for(int i=0;i<n;i++){if(i)io.text(" ");show(a[i]);}io.text("\n");return val();}
   if(id==INT_C||id==FLOAT_C||id==BOOL_C||id==ABS_C||id==LEN_C){if(n!=1)return failed("expected one argument");if(id==BOOL_C)return boolVal(truth(a[0]));if(id==LEN_C){int len=length(a[0]);if(len>=0)return intVal(len);return failed("len expects a sequence or dictionary");}double x=0;if(a[0].t==STR&&(id==INT_C||id==FLOAT_C)){const char* p=cstr(a[0]);while(isspace((unsigned char)*p))p++;const char* start=p;if(*p=='+'||*p=='-')p++;bool digits=false;while(isdigit((unsigned char)*p)){digits=true;p++;}if(id==FLOAT_C&&*p=='.'){p++;while(isdigit((unsigned char)*p)){digits=true;p++;}}if(!digits)return failed("invalid numeric string");if(id==FLOAT_C&&(*p=='e'||*p=='E')){p++;if(*p=='+'||*p=='-')p++;if(!isdigit((unsigned char)*p))return failed("invalid numeric string");while(isdigit((unsigned char)*p))p++;}while(isspace((unsigned char)*p))p++;if(*p)return failed("invalid numeric string");x=decimal(start);if(!isfinite(x))return failed("numeric string out of range");}else if(!numeric(a[0]))return failed("expected number");else x=a[0].number();if(id==FLOAT_C)return val(FLOAT,x);if(id==ABS_C){x=fabs(x);if(a[0].t!=FLOAT&&x>2147483647.0)return failed("integer overflow");return val(a[0].t==FLOAT?FLOAT:INT,x);}x=trunc(x);if(x<-2147483648.0||x>2147483647.0)return failed("integer overflow");return val(INT,x);}
   if(id==DAC_C){if(n!=1||((a[0].t!=PIN||a[0].aux!=0)&&!whole(a[0]))||a[0].number()!=14)return failed("DAC requires A0 (14)");Val r=val(PIN,14);r.aux=3;return r;}
@@ -199,33 +199,43 @@ UnoVM::Val UnoVM::Parser::logicNot(bool e){if(word(p,"not")){if(!m.enterExpr())r
 UnoVM::Val UnoVM::Parser::comparison(bool e){
  Val left=sum(e);bool result=true,seen=false;
  while(!m.err){
-  ws(p);const char* op=nullptr;
+  ws(p);Comparison op=NoOp;
   switch(*p){
-   case '=':if(p[1]=='='){op="==";p+=2;}break;
-   case '!':if(p[1]=='='){op="!=";p+=2;}break;
-   case '<':if(p[1]=='='){op="<=";p+=2;}else{op="<";p++;}break;
-   case '>':if(p[1]=='='){op=">=";p+=2;}else{op=">";p++;}break;
-   case 'i':if(word(p,"in"))op="in";break;
-   case 'n':{const char* save=p;if(word(p,"not")&&word(p,"in"))op="not in";else p=save;break;}
+   case '=':if(p[1]=='='){op=Eq;p+=2;}break;
+   case '!':if(p[1]=='='){op=Ne;p+=2;}break;
+   case '<':if(p[1]=='='){op=Le;p+=2;}else{op=Lt;p++;}break;
+   case '>':if(p[1]=='='){op=Ge;p+=2;}else{op=Gt;p++;}break;
+   case 'i':if(word(p,"in"))op=In;break;
+   case 'n':{const char* save=p;if(word(p,"not")&&word(p,"in"))op=NotIn;else p=save;break;}
   }
-  if(!op)break;
-  bool active=e&&result;Val right=sum(active);if(active)result=m.truth(compare(left,right,op));left=right;seen=true;
+  if(op==NoOp)break;
+  bool active=e&&result;Val right=sum(active);
+  if(active&&!m.err)result=compare(left,right,op);
+  left=right;seen=true;
  }
- return seen?intVal(e&&result,BOOL):left;
+ return seen?boolVal(e&&result):left;
 }
 UnoVM::Val UnoVM::Parser::sum(bool e){
- Val v=product(e);while(!m.err){ws(p);const char* op=*p=='+'?"+":*p=='-'?"-":nullptr;if(!op)break;++p;Val r=product(e);if(e&&!m.err)v=calc(v,r,op);}return v;
+ Val v=product(e);
+ while(!m.err){
+  ws(p);char op=*p;if(op!='+'&&op!='-')break;++p;
+  Val r=product(e);if(e&&!m.err)v=calc(v,r,op);
+ }
+ return v;
 }
 UnoVM::Val UnoVM::Parser::product(bool e){
- Val v=unary(e);while(!m.err){ws(p);const char* op=nullptr;
-  if(*p=='*'){if(p[1]=='*')break;op="*";++p;}
-  else if(*p=='/'){if(p[1]=='/'){op="//";p+=2;}else{op="/";++p;}}
-  else if(*p=='%'){op="%";++p;}else break;
+ Val v=unary(e);
+ while(!m.err){
+  ws(p);char op=*p;
+  if(op=='/'&&p[1]=='/'){op=FloorDiv;p+=2;}
+  else if(op=='%'||op=='/'||(op=='*'&&p[1]!='*'))++p;
+  else break;
   Val r=unary(e);if(e&&!m.err)v=calc(v,r,op);
- }return v;
+ }
+ return v;
 }
 UnoVM::Val UnoVM::Parser::unary(bool e){ws(p);if(*p=='+'||*p=='-'){char op=*p++;if(!m.enterExpr())return val();Val v=unary(e);--m.exprDepth;if(e){if(!m.numeric(v))return m.failed("expected number");double x=op=='-'?-v.number():v.number();if(v.t!=FLOAT&&(x<-2147483648.0||x>2147483647.0))return m.failed("integer overflow");return val(v.t==FLOAT?FLOAT:INT,x);}return val();}return power(e);}
-UnoVM::Val UnoVM::Parser::power(bool e){Val v=atom(e);ws(p);if(!m.err&&*p=='*'&&p[1]=='*'){p+=2;if(!m.enterExpr())return val();Val r=unary(e);--m.exprDepth;if(e&&!m.err)v=calc(v,r,"**");}return v;}
+UnoVM::Val UnoVM::Parser::power(bool e){Val v=atom(e);ws(p);if(!m.err&&*p=='*'&&p[1]=='*'){p+=2;if(!m.enterExpr())return val();Val r=unary(e);--m.exprDepth;if(e&&!m.err)v=calc(v,r,Power);}return v;}
 __attribute__((noinline)) UnoVM::Val UnoVM::Parser::literal(bool e){Val v=val();bool binary=*p=='b';if(binary)p++;char quote=*p++;uint8_t b[192];int i=0;while(*p&&*p!='\n'&&*p!=quote&&!m.err){unsigned char c=*p++;if(c=='\\'){c=*p++;if(!c||c=='\n'){m.fail("unterminated escape");break;}if(c=='n')c='\n';else if(c=='r')c='\r';else if(c=='t')c='\t';else if(c=='x'){if(!p[0]||!p[1]||!isxdigit((unsigned char)p[0])||!isxdigit((unsigned char)p[1])){m.fail("invalid hex escape");break;}char h[3]={p[0],p[1],0};c=(unsigned char)strtoul(h,nullptr,16);p+=2;}else if(c!='\\'&&c!='\''&&c!='"'){m.fail("unsupported escape");break;}}if(i>=191){m.fail("literal too long");break;}if(!binary&&!c){m.fail("NUL not supported in str");break;}b[i++]=c;}if(*p!=quote)m.fail("unterminated literal");else p++;b[i]=0;if(e&&!m.err)v=binary?m.makeBytes(b,i,true):m.str((const char*)b);return v;}
 UnoVM::Val UnoVM::Parser::atom(bool e){ws(p);Val v=val();if(*p=='['){++p;if(hasComprehension(']'))v=comprehension(false,e);else{if(e)v=m.newCollection(LIST);if(!symbol(p,"]")){while(!m.err){Val item=expr(e);if(e&&!m.err)m.addItem(v,item,val());if(symbol(p,"]"))break;if(!symbol(p,",")){m.fail("expected , or ]");break;}if(symbol(p,"]"))break;}}}}
   else if(*p=='{'){++p;if(hasComprehension('}'))v=comprehension(true,e);else{if(e)v=m.newCollection(DICT);if(!symbol(p,"}")){while(!m.err){Val key=expr(e);if(!symbol(p,":")){m.fail("expected : in dictionary");break;}Val item=expr(e);if(e&&!m.err)m.putItem(v,key,item);if(symbol(p,"}"))break;if(!symbol(p,",")){m.fail("expected , or }");break;}if(symbol(p,"}"))break;}}}}
@@ -245,8 +255,54 @@ __attribute__((noinline)) void UnoVM::Parser::tuple(Val& v,bool e){
   do{item=expr(e);if(e&&!m.err)m.addItem(list,item,val());ws(p);if(!symbol(p,","))break;ws(p);}while(!m.err&&*p!=')');
   v=list;
 }
-UnoVM::Val UnoVM::Parser::calc(const Val& a,const Val& b,const char* op){if(a.t==STR&&b.t==STR&&*op=='+')return m.concat(a,b);if(!m.numeric(a)||!m.numeric(b))return m.failed("expected numeric operands");if(m.whole(a)&&m.whole(b)&&op[0]!='/'&&op[0]!='%'&&op[1]!='*'){int64_t x=a.integer(),y=b.integer(),z=op[0]=='+'?x+y:op[0]=='-'?x-y:x*y;if(z<INT32_MIN||z>INT32_MAX)return m.failed("numeric result out of range");return intVal((int32_t)z);}if(m.whole(a)&&m.whole(b)&&(op[0]=='%'||op[1]=='/')){int32_t x=a.integer(),y=b.integer();if(!y)return m.failed("division by zero");if(x==INT32_MIN&&y==-1){if(op[0]=='%')return intVal(0);return m.failed("numeric result out of range");}int32_t q=x/y,r=x%y;if(r&&((r<0)!=(y<0))){q--;r+=y;}return intVal(op[0]=='%'?r:q);}double x=a.number(),y=b.number(),z=0;bool f=a.t==FLOAT||b.t==FLOAT;if(!strcmp(op,"+"))z=x+y;else if(!strcmp(op,"-"))z=x-y;else if(!strcmp(op,"*"))z=x*y;else if(!strcmp(op,"**")){z=powerNumber(x,y);f=f||y<0;}else{if(y==0)return m.failed("division by zero");if(!strcmp(op,"/")){z=x/y;f=true;}else if(!strcmp(op,"//"))z=floor(x/y);else z=x-floor(x/y)*y;}if(!isfinite(z)||(!f&&(z<-2147483648.0||z>2147483647.0)))return m.failed("numeric result out of range");return val(f?FLOAT:INT,z);}
-UnoVM::Val UnoVM::Parser::compare(const Val& a,const Val& b,const char* op){if(!strcmp(op,"in")||!strcmp(op,"not in")){bool r=m.contains(b,a);return boolVal(!strcmp(op,"in")?r:!r);}if((a.t==LIST||a.t==DICT||a.t==INSTANCE||b.t==LIST||b.t==DICT||b.t==INSTANCE)&&(!strcmp(op,"==")||!strcmp(op,"!="))){bool r=m.equal(a,b);return boolVal(!strcmp(op,"==")?r:!r);}int c=0;bool comparable=true;if(m.whole(a)&&m.whole(b))c=a.integer()<b.integer()?-1:a.integer()>b.integer()?1:0;else if(m.numeric(a)&&m.numeric(b))c=a.number()<b.number()?-1:a.number()>b.number()?1:0;else if(a.t==STR&&b.t==STR)c=strcmp(m.cstr(a),m.cstr(b));else if(a.t==BYTES&&b.t==BYTES){size_t n=a.bytes()->len<b.bytes()->len?a.bytes()->len:b.bytes()->len;c=memcmp(m.byteData(*a.bytes()),m.byteData(*b.bytes()),n);if(!c)c=(int)a.bytes()->len-(int)b.bytes()->len;}else if(a.t==NONE&&b.t==NONE)c=0;else comparable=false;if(!strcmp(op,"=="))return boolVal(comparable&&c==0);if(!strcmp(op,"!="))return boolVal(!comparable||c!=0);if(!comparable||a.t==NONE)return m.failed("incomparable operands");return boolVal(!strcmp(op,"<")?c<0:!strcmp(op,">")?c>0:!strcmp(op,"<=")?c<=0:c>=0);}
+UnoVM::Val UnoVM::Parser::calc(const Val& a,const Val& b,char op){
+ if(a.t==STR&&b.t==STR&&op=='+')return m.concat(a,b);
+ if(!m.numeric(a)||!m.numeric(b))return m.failed("expected numeric operands");
+ if(m.whole(a)&&m.whole(b)&&op!='/'&&op!=Power){
+  int32_t x=a.integer(),y=b.integer();
+  if(op=='%'||op==FloorDiv){
+   if(!y)return m.failed("division by zero");
+   if(x==INT32_MIN&&y==-1)return op=='%'?intVal(0):m.failed("numeric result out of range");
+   int32_t q=x/y,r=x%y;
+   if(r&&((r<0)!=(y<0))){q--;r+=y;}
+   return intVal(op=='%'?r:q);
+  }
+  int64_t z=op=='+'?int64_t(x)+y:op=='-'?int64_t(x)-y:int64_t(x)*y;
+  if(z<INT32_MIN||z>INT32_MAX)return m.failed("numeric result out of range");
+  return intVal((int32_t)z);
+ }
+ double x=a.number(),y=b.number(),z=0;bool f=a.t==FLOAT||b.t==FLOAT;
+ if(op=='+')z=x+y;
+ else if(op=='-')z=x-y;
+ else if(op=='*')z=x*y;
+ else if(op==Power){z=powerNumber(x,y);f=f||y<0;}
+ else{
+  if(y==0)return m.failed("division by zero");
+  if(op=='/'){z=x/y;f=true;}
+  else if(op==FloorDiv)z=floor(x/y);
+  else z=x-floor(x/y)*y;
+ }
+ if(!isfinite(z)||(!f&&(z<-2147483648.0||z>2147483647.0)))return m.failed("numeric result out of range");
+ return val(f?FLOAT:INT,z);
+}
+bool UnoVM::Parser::compare(const Val& a,const Val& b,Comparison op){
+ if(op==In||op==NotIn)return m.contains(b,a)==(op==In);
+ if((op==Eq||op==Ne)&&(a.t==LIST||a.t==DICT||a.t==INSTANCE||b.t==LIST||b.t==DICT||b.t==INSTANCE))
+  return m.equal(a,b)==(op==Eq);
+ int c=0;bool comparable=true;
+ if(m.whole(a)&&m.whole(b))c=a.integer()<b.integer()?-1:a.integer()>b.integer()?1:0;
+ else if(m.numeric(a)&&m.numeric(b))c=a.number()<b.number()?-1:a.number()>b.number()?1:0;
+ else if(a.t==STR&&b.t==STR)c=strcmp(m.cstr(a),m.cstr(b));
+ else if(a.t==BYTES&&b.t==BYTES){
+  size_t n=a.bytes()->len<b.bytes()->len?a.bytes()->len:b.bytes()->len;
+  c=memcmp(m.byteData(*a.bytes()),m.byteData(*b.bytes()),n);
+  if(!c)c=(int)a.bytes()->len-(int)b.bytes()->len;
+ }else if(a.t!=NONE||b.t!=NONE)comparable=false;
+ if(op==Eq)return comparable&&c==0;
+ if(op==Ne)return !comparable||c!=0;
+ if(!comparable||a.t==NONE)return m.fail("incomparable operands");
+ return op==Lt?c<0:op==Gt?c>0:op==Le?c<=0:c>=0;
+}
 
 // The code of a line without its indentation and comment; p moves to the next line.
 static bool codeLine(const char*& p,const char*& first,const char*& stop,const char*& eol){
@@ -278,7 +334,7 @@ bool UnoVM::prepare(int entries){
  auto refuse=[&](const char* why){fail(why);errLine=physical;return false;};
  constexpr int none=511;int open=none;
  auto close=[&](int indent){
-  while(open!=none&&lines[open].indent()>=indent){int outer=lines[open].block();lines[open].setBlock(lineCount);open=outer;}
+  while(open!=none&&lines[open].indent()>=indent){int outer=lines[open].block();lines[open].setBlock(lineCount==open+1?0:lineCount);open=outer;}
  };
  for(int i=0;i<source.count;i++)for(const char *from=source.at(source.parts[i]),*p=from,*last=p+Text::length(source.parts[i]);p<last;){
   const char *start=p,*first,*stop,*eol;physical++;
@@ -304,7 +360,9 @@ int UnoVM::physicalLine(int line) const{
  }
  return n;
 }
-int UnoVM::blockEnd(int first,int parent){if(first>0&&first<=lineCount&&lines[first-1].indent()==parent)return lines[first-1].block();int j=first;while(j<lineCount&&lines[j].indent()>parent)j++;return j;}
+int UnoVM::blockEnd(int first,int parent){if(first>=lineCount||lines[first].indent()<=parent)return first;
+ if(first>0&&lines[first-1].indent()==parent)return lines[first-1].block();
+ int j=first;while(j<lineCount&&lines[j].indent()>parent)j++;return j;}
 bool UnoVM::executeLong(const char* text,uint32_t* table,int entries){
  const size_t length=strlen(text);const uint32_t whole=Text::part(0,length<size_t(LONG_SOURCE)?length:size_t(LONG_SOURCE));
  return executeText({text,nullptr,&whole,1},table,entries);
@@ -321,7 +379,44 @@ __attribute__((noinline)) bool UnoVM::execute(const char* text,bool interactive)
 __attribute__((noinline)) bool UnoVM::execute(const Text& text,Line* table,int entries,size_t limit,bool interactive){lines=table;source=text;size_t total=0;for(int i=0;i<text.count;i++)total+=Text::length(text.parts[i]);lineCount=0;io.beginRun();clearIRQ();webId=0;routeCount=0;funcCount=classCount=0;compactStrings();stringPeak=used;bytePeak=byteHigh;cellPeak=cellCount;if(++runGeneration==0)++runGeneration;webRunning=false;err=nullptr;errLine=0;currentLine=0;exprDepth=blockDepth=0;frameCount=funcCount=0;if(total>=limit)return fail("source too large");if(!prepare(entries)||!lineCount){lines=nullptr;lineCount=0;return !err;}Result r=run(0,lineCount,0,interactive);if(!err&&r.flow!=NORMAL)fail("break/continue/return outside appropriate block");clearIRQ();if(err&&errKind==E_INTERRUPT)stopOutputs();webId=0;routeCount=0;collect();lines=nullptr;lineCount=0;return !err;}
 UnoVM::Result UnoVM::run(int first,int last,int indent,bool interactive){if(++blockDepth>12){--blockDepth;return failure("block nesting limit");}if(io.stackLow()){--blockDepth;return failure("not enough memory for this nesting");}Result r={NORMAL,val()};for(int i=first;i<last&&!err;){currentLine=i;if(io.interrupted()){fail("KeyboardInterrupt");break;}dispatchIRQ();if(err)break;if(lines[i].indent()!=indent){fail("unexpected indentation");break;}r=statement(i,last,indent,interactive);if(r.flow!=NORMAL)break;maybeCompactStrings();}--blockDepth;if(err)r.flow=FAILED;return r;}
 UnoVM::Val UnoVM::functionCall(int index,Val* a,int n){if(index>=funcCount)return failed("function is only valid in its source run");Func& f=funcs[index];if(f.owner&&(n<1||!instanceOf(a[0],f.owner-1)))return failed("method requires an instance of its class");if(n!=f.argc)return failed("wrong number of function arguments");if(frameCount>=3)return failed("function call depth limit");int saved=currentLine;Frame& frame=frames[frameCount++];frame.count=0;for(int i=0;i<n;i++)set(strings+f.args[i],a[i]);Result r=run(f.first,f.end,lines[f.first].indent(),false);for(auto& g:frame.vars)g=val();frame.count=0;frameCount--;currentLine=saved;if(r.flow==BREAK||r.flow==CONTINUE)fail("loop control outside loop");return r.flow==RETURN?r.value:val();}
-UnoVM::Result UnoVM::statement(int& i,int last,int indent,bool interactive){const int start=i++;const char* p=lineText(start);ws(p);Result ok={NORMAL,val()};
+static char assignment(const char*& p){
+ if(*p=='='&&p[1]!='='){++p;return '=';}
+ if(*p&&p[1]=='='&&strchr("+-*/%",*p)){char op=*p;p+=2;return op;}
+ return 0;
+}
+// A leaf has no block end to store. After a successful global assignment,
+// reuse its 9 bits for a slot (5 bits) and RHS offset (4 bits). A zero
+// offset means uncached. Never retain a pointer across runs or frame calls.
+UnoVM::Result UnoVM::assignLine(int start,const char* name,const char* rhs,char op,Val* slot){
+ Parser q(*this,rhs);Val v=q.expr();
+ if(!err&&!end(q.p))fail("unexpected text after assignment");
+ if(err)return failure();
+ if(op!='='){
+  Val old;
+  if(!slot&&!get(name,old))return failure("unknown name");
+  v=q.calc(slot?*slot:old,v,op);
+  if(err)return failure();
+ }
+ if(v.t==NATIVE&&v.integer()>=FUNC_ID&&v.integer()<FUNC_ID+FUNCS)return failure("function aliases not supported");
+ if(!slot){
+  slot=variableSlot(name);if(!slot)return failure();
+  if(!frameCount&&slot-globals<32&&!lines[start].block()){
+   int offset=rhs-lineText(start);
+   if(offset<16)lines[start].setBlock(int(slot-globals)*16+offset);
+  }
+ }
+ *slot=v;return {NORMAL,val()};
+}
+UnoVM::Result UnoVM::statement(int& i,int last,int indent,bool interactive){const int start=i++;const char* p=lineText(start);
+  if(!frameCount&&(i==lineCount||lines[i].indent()<=indent)){
+   unsigned cached=lines[start].block();
+   if(cached){
+    const char* rhs=p+(cached&15);
+    char op=strchr("+-*/%",rhs[-2])?rhs[-2]:'=';
+    return assignLine(start,nullptr,rhs,op,globals+(cached>>4));
+   }
+  }
+  ws(p);Result ok={NORMAL,val()};
   auto body=[&](int head,int& stop)->bool{stop=blockEnd(head+1,indent);if(stop==head+1||stop>last)return fail("expected indented block");return true;};
   if(*p=='c'&&word(p,"class"))return classStatement(i,last,indent,p);
   if(*p=='t'&&word(p,"try"))return tryStatement(i,last,indent,p);
@@ -334,11 +429,16 @@ UnoVM::Result UnoVM::statement(int& i,int last,int indent,bool interactive){cons
   if(*p=='i'&&word(p,"import")){char n[24];if(!identifier(p,n,sizeof(n)))return failure("expected module name");int mod=module(n);if(!mod)return failure("unknown module");char alias[24];strcpy(alias,n);if(word(p,"as")&&!identifier(p,alias,sizeof(alias)))return failure("expected import alias");if(!end(p))return failure("only single module import supported");return set(alias,val(MOD,mod))?ok:failure();}
   if(*p=='f'&&word(p,"from")){char n[24],name[24];if(!identifier(p,n,sizeof(n))||!word(p,"import"))return failure("expected from module import name");int mod=module(n);if(!mod)return failure("unknown module");do{if(!identifier(p,name,sizeof(name)))return failure("expected imported name");Val v=member(val(MOD,mod),name);char alias[24];strcpy(alias,name);if(word(p,"as")&&!identifier(p,alias,sizeof(alias)))return failure("expected import alias");if(err||!set(alias,v))return failure();}while(symbol(p,","));if(!end(p))return failure("unexpected import syntax");return ok;}
   const char* a=p;char name[24];if(identifier(a,name,sizeof(name))){ws(a);if(*a=='.'){
- const char* after=a+1;char attr[24];if(identifier(after,attr,sizeof attr)){ws(after);char op=0;if(*after=='='&&after[1]!='='){op='=';after++;}else if(*after&&after[1]=='='&&strchr("+-*/%",*after)){op=*after;after+=2;}if(op){
+ const char* after=a+1;char attr[24];if(identifier(after,attr,sizeof attr)){ws(after);char op=assignment(after);if(op){
   Parser rhs(*this,after);Val v=rhs.expr();if(!err&&!end(rhs.p))fail("unexpected text after attribute assignment");if(err)return failure();Val target;if(!get(name,target))return failure("unknown name");
-  if(op!='='){Val old=objectMember(target,attr);char operation[2]={op,0};if(err)return failure();v=rhs.calc(old,v,operation);}
+  if(op!='='){Val old=objectMember(target,attr);if(err)return failure();v=rhs.calc(old,v,op);}
   return !err&&putAttribute(target,attr,v)?ok:failure();
  }}}
- if(*a=='['){const char* scan=a;int depth=0;char quote=0;do{char c=*scan++;if(quote){if(c=='\\'&&*scan)scan++;else if(c==quote)quote=0;}else if(c=='\''||c=='"')quote=c;else if(c=='#')break;else if(c=='[')depth++;else if(c==']')depth--;if(!depth&&!quote){ws(scan);if(*scan!='[')break;}}while(*scan&&*scan!='\n');if(!depth&&!quote&&*scan=='='&&scan[1]!='='){Parser rhs(*this,scan+1);Val item=rhs.expr();if(!err&&!end(rhs.p))fail("unexpected text after assignment");if(err)return failure();Val target;if(!get(name,target))return failure("unknown name");Parser q(*this,a);Val key;while(symbol(q.p,"[")){key=q.expr();if(!symbol(q.p,"]"))return failure("expected ]");if(err)return failure();const char* next=q.p;ws(next);if(*next!='[')break;target=subscript(target,key);if(err)return failure();}if(!symbol(q.p,"="))return failure("expected =");return !err&&putItem(target,key,item)?ok:failure();}}const char* op=nullptr;if(*a=='='&&a[1]!='='){a++;op="=";}else if(a[0]&&a[1]=='='&&strchr("+-*/%",a[0])){switch(*a){case '+':op="+";break;case '-':op="-";break;case '*':op="*";break;case '/':op="/";break;case '%':op="%";break;}a+=2;}if(op){if(!strcmp(name,"True")||!strcmp(name,"False")||!strcmp(name,"None"))return failure("cannot assign to constant");Parser q(*this,a);Val v=q.expr();if(!err&&!end(q.p))fail("unexpected text after assignment");if(err)return failure();if(strcmp(op,"=")){Val old;if(!get(name,old))return failure("unknown name");v=q.calc(old,v,op);}if(v.t==NATIVE&&v.number()>=FUNC_ID&&v.number()<FUNC_ID+FUNCS)return failure("function aliases not supported");return !err&&set(name,v)?ok:failure();}}
+ if(*a=='['){const char* scan=a;int depth=0;char quote=0;do{char c=*scan++;if(quote){if(c=='\\'&&*scan)scan++;else if(c==quote)quote=0;}else if(c=='\''||c=='"')quote=c;else if(c=='#')break;else if(c=='[')depth++;else if(c==']')depth--;if(!depth&&!quote){ws(scan);if(*scan!='[')break;}}while(*scan&&*scan!='\n');if(!depth&&!quote&&*scan=='='&&scan[1]!='='){Parser rhs(*this,scan+1);Val item=rhs.expr();if(!err&&!end(rhs.p))fail("unexpected text after assignment");if(err)return failure();Val target;if(!get(name,target))return failure("unknown name");Parser q(*this,a);Val key;while(symbol(q.p,"[")){key=q.expr();if(!symbol(q.p,"]"))return failure("expected ]");if(err)return failure();const char* next=q.p;ws(next);if(*next!='[')break;target=subscript(target,key);if(err)return failure();}if(!symbol(q.p,"="))return failure("expected =");return !err&&putItem(target,key,item)?ok:failure();}}
+ char op=assignment(a);
+ if(op){
+  if(!strcmp(name,"True")||!strcmp(name,"False")||!strcmp(name,"None"))return failure("cannot assign to constant");
+  return assignLine(start,name,a,op,nullptr);
+ }}
   Parser q(*this,p);Val v=q.expr();if(!err&&!end(q.p))fail("unexpected text after expression");if(err)return failure();if(interactive&&v.t!=NONE){show(v,true);io.text("\n");}return ok;
 }
