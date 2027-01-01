@@ -1,6 +1,17 @@
 #include <sys/mman.h>
 #include "mock_io.h"
 int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const char* expected,bool interactive=false){char b[UnoVM::SOURCE];strcpy(b,code);io.out.clear();if(!vm.execute(b,interactive)){std::cerr<<"Unexpected error line "<<vm.errorLine()<<": "<<vm.error()<<"\n"<<code;abort();}assert(!strcmp(b,code));if(io.out!=expected){std::cerr<<"Expected: "<<expected<<"Actual: "<<io.out;abort();}count++;};auto error=[&](const char* code,const char* expected){char b[UnoVM::SOURCE];strcpy(b,code);if(vm.execute(b)||!strstr(vm.error(),expected)){std::cerr<<"Expected error "<<expected<<" got "<<(vm.error()?vm.error():"none")<<"\n"<<code;abort();}assert(!strcmp(b,code));count++;};
+ // Colliding lookup hints, reused temporary slots, shadowing and reset.
+ vm.reset();
+ test("sensor1=11\nsensor9=19\na=1\nb=2\nc=3\nd=4\ne=5\nf=6\ng=7\nh=8\nfor k in range(20):\n    sensor1+=1\n    sensor9-=1\nprint(sensor1,sensor9)","31 -1\n");
+ test("def local_sum(sensor1):\n    return sensor1+sensor9\nprint(local_sum(100),sensor1)","99 31\n");
+ test("print([temp for temp in range(3)])\nother=42\nprint(other)","[0, 1, 2]\n42\n");
+ error("print(temp)","unknown name");
+ test("s='日本'+'語'\ndict1={s:7}\nfor i in range(1200):\n    t=str(i)\nprint(s=='日本語',dict1['日本語'],['日本語']==[s],s!='日本')","True 7 True True\n");
+ test("print(None==None,1==True,1!=1.0,b'a'==b'b','a'<'b',None==0)","True True False False True False\n");
+ error("None<None","incomparable");
+ vm.reset();
+ error("print(sensor1)","unknown name");
  // Repeated leaf assignments reuse metadata only for this source run.
  vm.reset();
  test("x=2\nfor i in range(4):\n    x += 3\n    x*=2\n    x -= 1\n    x%=17\nprint(x)","5\n");

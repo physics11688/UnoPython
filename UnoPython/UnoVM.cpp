@@ -40,7 +40,7 @@ UnoVM::Val UnoVM::str(const char* s){
  for(;s[n];n++)hash=(hash^(uint8_t)s[n])*16777619UL;
  uint16_t& cached=stringCache[hash&15];
  if(cached<used&&!strcmp(s,strings+cached)){v.s[0]=cached;return v;}
- for(uint16_t i=0;i<used;i+=strlen(strings+i)+1)if(!strcmp(s,strings+i)){cached=v.s[0]=i;return v;}
+ for(uint16_t i=0;i<used;i+=strlen(strings+i)+1)if(*s==strings[i]&&!strcmp(s,strings+i)){cached=v.s[0]=i;return v;}
  ++n;if(n>sizeof(strings)-used)return failed("string pool full; use :reset");
  cached=v.s[0]=used;memcpy(strings+used,s,n);used+=n;if(used>stringPeak)stringPeak=used;return v;
 }
@@ -53,8 +53,37 @@ bool UnoVM::symbol(const char*& p,const char* s){ws(p);if(*p!=*s)return false;co
 bool UnoVM::identifier(const char*& p,char* out,size_t cap){ws(p);if(!identStart(*p))return false;const char* a=p++;while(identChar(*p))p++;size_t n=p-a;if(n>=cap)return false;memcpy(out,a,n);out[n]=0;return true;}
 bool UnoVM::end(const char* p){ws(p);return !*p||*p=='\n'||*p=='#';}
 bool UnoVM::colon(const char* p){return symbol(p,":")&&end(p);}
-static inline bool sameName(const char* a,const char* b){return *a==*b&&!strcmp(a,b);}
-bool UnoVM::get(const char* n,Val& v){if(frameCount){Frame& f=frames[frameCount-1];for(int i=f.count-1;i>=0;--i)if(sameName(n,strings+f.vars[i].slotName)){v=f.vars[i];return true;}}for(int i=globalCount-1;i>=0;--i)if(sameName(n,strings+globals[i].slotName)){v=globals[i];return true;}
+UnoVM::Val* UnoVM::findSlot(Val* vars,int count,const char* name){
+  // Only global tables can grow to 40 names. Locals stay small and shadow
+  // globals. A comprehension may discard and reuse its temporary slot.
+  if(!count)return nullptr;
+  // Recent loop variables usually occupy the last slot.
+  const char* last=strings+vars[--count].slotName;
+  if(*last==*name&&!strcmp(name,last))return vars+count;
+  uint8_t* hint=nullptr;
+  if(vars==globals&&count>=8){
+    unsigned key=uint8_t(*name);
+    if(name[1])key+=3u*uint8_t(name[strlen(name)-1]);
+    hint=&globalHint[key&7];
+    if(*hint<count&&!strcmp(name,strings+vars[*hint].slotName))return vars+*hint;
+  }
+  for(int i=count-1;i>=0;--i){
+    const char* candidate=strings+vars[i].slotName;
+    if(*name==*candidate&&!strcmp(name,candidate)){
+      if(hint)*hint=i;
+      return vars+i;
+    }
+  }
+  return nullptr;
+}
+bool UnoVM::get(const char* n,Val& v){
+  Val* slot=nullptr;
+  if(frameCount){
+    Frame& f=frames[frameCount-1];
+    slot=findSlot(f.vars,f.count,n);
+  }
+  if(!slot)slot=findSlot(globals,globalCount,n);
+  if(slot){v=*slot;return true;}
   static const uint8_t ids[]={PRINT,INT_C,FLOAT_C,BOOL_C,ABS_C,LEN_C,LIST_C,DICT_C,SUM_C,STR_C,MIN_C,MAX_C};
   if(int at=position(n,"print int float bool abs len list dict sum str min max")){v=intVal(ids[at-1],NATIVE);return true;}
   for(int i=0;i<funcCount;i++)if(!funcs[i].owner&&!strcmp(n,strings+funcs[i].name)){v=intVal(FUNC_ID+i,NATIVE);v.setTag(runGeneration);return true;}for(int i=0;i<classCount;i++)if(!strcmp(n,strings+classes[i].name)){v=intVal(i,CLASS);v.setTag(runGeneration);return true;}return false;}
@@ -63,7 +92,7 @@ bool UnoVM::get(const char* n,Val& v){if(frameCount){Frame& f=frames[frameCount-
 UnoVM::Val* UnoVM::variableSlot(const char* n){
   Val* a=frameCount?frames[frameCount-1].vars:globals;
   uint8_t& count=frameCount?frames[frameCount-1].count:globalCount;
-  for(int i=count-1;i>=0;--i)if(sameName(strings+a[i].slotName,n))return a+i;
+  if(Val* slot=findSlot(a,count,n))return slot;
   if(count>=(frameCount?8:GLOBALS)){fail("variable table full");return nullptr;}
   Val name=str(n);if(err)return nullptr;a[count].slotName=name.s[0];return a+count++;
 }
@@ -294,9 +323,8 @@ UnoVM::Val UnoVM::Parser::calc(const Val& a,const Val& b,char op){
 }
 bool UnoVM::Parser::compare(const Val& a,const Val& b,Comparison op){
  if(op==In||op==NotIn)return m.contains(b,a)==(op==In);
- if((op==Eq||op==Ne)&&(a.t==LIST||a.t==DICT||a.t==INSTANCE||b.t==LIST||b.t==DICT||b.t==INSTANCE))
-  return m.equal(a,b)==(op==Eq);
- int c=0;bool comparable=true;
+ if(op==Eq||op==Ne)return m.equal(a,b)==(op==Eq);
+ int c;
  if(m.whole(a)&&m.whole(b))c=a.integer()<b.integer()?-1:a.integer()>b.integer()?1:0;
  else if(m.numeric(a)&&m.numeric(b))c=a.number()<b.number()?-1:a.number()>b.number()?1:0;
  else if(a.t==STR&&b.t==STR)c=strcmp(m.cstr(a),m.cstr(b));
@@ -304,10 +332,7 @@ bool UnoVM::Parser::compare(const Val& a,const Val& b,Comparison op){
   size_t n=a.bytes()->len<b.bytes()->len?a.bytes()->len:b.bytes()->len;
   c=memcmp(m.byteData(*a.bytes()),m.byteData(*b.bytes()),n);
   if(!c)c=(int)a.bytes()->len-(int)b.bytes()->len;
- }else if(a.t!=NONE||b.t!=NONE)comparable=false;
- if(op==Eq)return comparable&&c==0;
- if(op==Ne)return !comparable||c!=0;
- if(!comparable||a.t==NONE)return m.fail("incomparable operands");
+ }else return m.fail("incomparable operands");
  return op==Lt?c<0:op==Gt?c>0:op==Le?c<=0:c>=0;
 }
 

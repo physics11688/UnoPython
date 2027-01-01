@@ -241,17 +241,21 @@ private:
   UnoIO& io;
   static constexpr int GLOBALS=40, FUNCS=16, FUNC_ID=100; // a function is NATIVE FUNC_ID+index
   static_assert(FUNC_ID+FUNCS<=M_SQRT,"function numbers");
-  Val globals[GLOBALS]; uint8_t globalCount;
-  Frame frames[3]; uint8_t frameCount;
+  Val globals[GLOBALS];
+  // Hints only: slot indices survive string compaction. Always recheck names.
+  uint8_t globalHint[8]={};
+  Val* findSlot(Val*,int,const char*);
+  Frame frames[3];
   Line* lines=nullptr; Text source={}; int lineCount=0;
   const char* lineText(int i) const{return source.at(lines[i].offset());}
-  Func funcs[FUNCS]; uint8_t funcCount; uint32_t runGeneration=0;
+  Func funcs[FUNCS]; uint32_t runGeneration=0;
   struct ClassDef {uint16_t name; uint8_t base;};
-  ClassDef classes[3];uint8_t classCount=0;
+  ClassDef classes[3];
+  uint8_t globalCount,frameCount,funcCount,classCount=0;
   char strings[2048]; uint16_t used,stringPeak=0;
   uint16_t stringCache[16]; void clearStringCache();
   enum ErrKind:uint8_t {E_RUNTIME,E_VALUE,E_TYPE,E_INDEX,E_KEY,E_NAME,E_ZERO,E_OVERFLOW,E_IO,E_INTERRUPT,E_ANY};
-  const char* err; int errLine, currentLine, exprDepth, blockDepth;ErrKind errKind=E_RUNTIME;
+  const char* err; int errLine,currentLine; uint8_t exprDepth,blockDepth;ErrKind errKind=E_RUNTIME;
   static ErrKind classifyError(const char*); static int exceptionKind(const char*);
   Result tryStatement(int&,int,int,const char*);
   Result raiseStatement(const char*);
