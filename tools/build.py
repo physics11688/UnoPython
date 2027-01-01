@@ -99,6 +99,7 @@ def main():
     parser.add_argument("--official-radio", action="store_true", help="use the larger WiFiS3 and ArduinoBLE libraries for Wi-Fi and BLE")
     parser.add_argument("--direct-radio", action="store_true", help=argparse.SUPPRESS)  # now the default
     parser.add_argument("--omit-unused-globals", action="store_true", help="embedding sketch does not reference Wire1 or the global WiFi wrapper")
+    parser.add_argument("--thumb-math", action="store_true", help="experimental Cortex-M4 checked integer assembly")
     parser.add_argument("--full-math", action="store_true", help="use standard double-precision decimal/math functions")
     parser.add_argument("--native-backtrace", action="store_true", help="retain Arduino native HardFault diagnostics")
     parser.add_argument("--port", help="upload to this port: COM5, /dev/cu.usbmodem..., /dev/ttyACM0, or auto")
@@ -154,7 +155,7 @@ def main():
             run("lib", "install", f"{lib}@{version}")
     patch_core(core)
 
-    flags = []
+    flags = ["-DUNOPYTHON_THUMB_MATH=1"] if args.thumb_math else []
     if small_radio:
         flags += ["-DUNOPYTHON_DIRECT_WIFI=1", "-DUNOPYTHON_DIRECT_BLE=1"]
     if args.omit_unused_globals or sketch == (ROOT / "UnoPython").resolve():

@@ -1,4 +1,7 @@
 #include "UnoVM.h"
+#if defined(UNOPYTHON_THUMB_MATH)
+#include "UnoThumb.h"
+#endif
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -296,7 +299,10 @@ UnoVM::Val UnoVM::Parser::calc(const Val& a,const Val& b,char op){
    if(r&&((r<0)!=(y<0))){q--;r+=y;}
    return intVal(op=='%'?r:q);
   }
-#if defined(__clang__) || (defined(__GNUC__) && __GNUC__ >= 5)
+#if defined(UNOPYTHON_THUMB_MATH) && defined(__ARM_ARCH_7EM__) && defined(__thumb2__)
+  int32_t z;
+  if(!unoThumbChecked(x,y,op,&z))return m.failed("numeric result out of range");
+#elif defined(__clang__) || (defined(__GNUC__) && __GNUC__ >= 5)
   int32_t z;
   if(op=='+'?__builtin_add_overflow(x,y,&z):
      op=='-'?__builtin_sub_overflow(x,y,&z):

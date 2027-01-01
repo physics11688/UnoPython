@@ -99,6 +99,13 @@ jobs:
           "${prefix}objdump" -d arithmetic.o
           elf=$(find "$RUNNER_TEMP/firmware" -name '*.elf' -print -quit)
           "${prefix}nm" -C -S -t d "$elf" | grep 'UnoVM::Parser::calc' || true
+          "$compiler" -nostdlib -mcpu=cortex-m4 -mthumb -Wl,-Ttext=0x10000,-e,thumb_checked arithmetic.o -o arithmetic.elf
+          "${prefix}objcopy" -O binary -j .text arithmetic.elf arithmetic.bin
+          entry=$("${prefix}nm" arithmetic.elf | awk '$3=="thumb_checked" {print $1}')
+          python3 tools/build.py --thumb-math --toolchain "$RUNNER_TEMP/uno-toolchain" --output "$RUNNER_TEMP/thumb"
+          python3 -m venv "$RUNNER_TEMP/thumb-test"
+          "$RUNNER_TEMP/thumb-test/bin/python" -m pip install --only-binary=:all: unicorn==2.1.4
+          "$RUNNER_TEMP/thumb-test/bin/python" tests/check_thumb.py "$entry"
       - name: Enforce firmware size budget
         run: |
           python3 - <<'PYCODE'
