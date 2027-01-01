@@ -1,6 +1,10 @@
 #include <sys/mman.h>
 #include "mock_io.h"
 int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const char* expected,bool interactive=false){char b[UnoVM::SOURCE];strcpy(b,code);io.out.clear();if(!vm.execute(b,interactive)){std::cerr<<"Unexpected error line "<<vm.errorLine()<<": "<<vm.error()<<"\n"<<code;abort();}assert(!strcmp(b,code));if(io.out!=expected){std::cerr<<"Expected: "<<expected<<"Actual: "<<io.out;abort();}count++;};auto error=[&](const char* code,const char* expected){char b[UnoVM::SOURCE];strcpy(b,code);if(vm.execute(b)||!strstr(vm.error(),expected)){std::cerr<<"Expected error "<<expected<<" got "<<(vm.error()?vm.error():"none")<<"\n"<<code;abort();}assert(!strcmp(b,code));count++;};
+ vm.reset();
+ test("a=4\nb=7\na=b\nb=9\nprint(a,b)","7 9\n");
+ test("def swap(a,b):\n    c=a\n    a=b\n    b=c\n    print(a,b)\nswap(a,b)\nprint(a,b)","9 7\n7 9\n");
+ vm.reset();
  test("print(2+3*4, -2**2, 2**3**2, 7/2, -7//3, -7%3)","14 -4 512 3.5 -3 2\n");
  test("print(1 < 2 < 3, 3 < 2 < missing, False and missing(), True or missing(), not 2==2)","True False False True False\n");
  test("x=0\nfor i in range(1,6):\n    if i==2:\n        continue\n    elif i==4:\n        break\n    else:\n        x+=i\nprint(x)","4\n");

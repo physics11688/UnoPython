@@ -134,6 +134,9 @@ private:
   struct Val {
     union {uint32_t raw[2];uint16_t s[4];};
     uint8_t t=NONE,aux=0;
+    // The last two bytes belong to the variable slot, never to its value.
+    // Set before publishing a slot. Assignment and copies leave names alone.
+    uint16_t slotName;
     Val():raw{0,0}{} Val(const Val& o):raw{0,0},t(o.t),aux(o.aux){copy(o);}
     double number()const{
       if(t==NATIVE||t==CLASS)return raw[0];
@@ -225,11 +228,11 @@ private:
   struct Func { uint16_t name,args[4]; uint8_t argc,owner; uint16_t first,end; };
   enum Flow {NORMAL,BREAK,CONTINUE,RETURN,FAILED};
   struct Result { Flow flow; Val value; };
-  struct Frame {Val vars[8]; uint16_t names[8]; uint8_t count;};
+  struct Frame {Val vars[8]; uint8_t count;};
   UnoIO& io;
   static constexpr int GLOBALS=40, FUNCS=16, FUNC_ID=100; // a function is NATIVE FUNC_ID+index
   static_assert(FUNC_ID+FUNCS<=M_SQRT,"function numbers");
-  Val globals[GLOBALS]; uint16_t globalNames[GLOBALS]; uint8_t globalCount;
+  Val globals[GLOBALS]; uint8_t globalCount;
   Frame frames[3]; uint8_t frameCount;
   Line* lines=nullptr; Text source={}; int lineCount=0;
   const char* lineText(int i) const{return source.at(lines[i].offset());}

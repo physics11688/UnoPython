@@ -54,7 +54,7 @@ bool UnoVM::identifier(const char*& p,char* out,size_t cap){ws(p);if(!identStart
 bool UnoVM::end(const char* p){ws(p);return !*p||*p=='\n'||*p=='#';}
 bool UnoVM::colon(const char* p){return symbol(p,":")&&end(p);}
 static inline bool sameName(const char* a,const char* b){return *a==*b&&!strcmp(a,b);}
-bool UnoVM::get(const char* n,Val& v){if(frameCount){Frame& f=frames[frameCount-1];for(int i=f.count-1;i>=0;--i)if(sameName(n,strings+f.names[i])){v=f.vars[i];return true;}}for(int i=globalCount-1;i>=0;--i)if(sameName(n,strings+globalNames[i])){v=globals[i];return true;}
+bool UnoVM::get(const char* n,Val& v){if(frameCount){Frame& f=frames[frameCount-1];for(int i=f.count-1;i>=0;--i)if(sameName(n,strings+f.vars[i].slotName)){v=f.vars[i];return true;}}for(int i=globalCount-1;i>=0;--i)if(sameName(n,strings+globals[i].slotName)){v=globals[i];return true;}
   static const uint8_t ids[]={PRINT,INT_C,FLOAT_C,BOOL_C,ABS_C,LEN_C,LIST_C,DICT_C,SUM_C,STR_C,MIN_C,MAX_C};
   if(int at=position(n,"print int float bool abs len list dict sum str min max")){v=val(NATIVE,ids[at-1]);return true;}
   for(int i=0;i<funcCount;i++)if(!funcs[i].owner&&!strcmp(n,strings+funcs[i].name)){v=val(NATIVE,FUNC_ID+i);v.setTag(runGeneration);return true;}for(int i=0;i<classCount;i++)if(!strcmp(n,strings+classes[i].name)){v=val(CLASS,i);v.setTag(runGeneration);return true;}return false;}
@@ -62,11 +62,10 @@ bool UnoVM::get(const char* n,Val& v){if(frameCount){Frame& f=frames[frameCount-
 // across iterations, including string compaction and nested function calls.
 UnoVM::Val* UnoVM::variableSlot(const char* n){
   Val* a=frameCount?frames[frameCount-1].vars:globals;
-  uint16_t* names=frameCount?frames[frameCount-1].names:globalNames;
   uint8_t& count=frameCount?frames[frameCount-1].count:globalCount;
-  for(int i=count-1;i>=0;--i)if(sameName(strings+names[i],n))return a+i;
+  for(int i=count-1;i>=0;--i)if(sameName(strings+a[i].slotName,n))return a+i;
   if(count>=(frameCount?8:GLOBALS)){fail("variable table full");return nullptr;}
-  Val name=str(n);if(err)return nullptr;names[count]=name.s[0];return a+count++;
+  Val name=str(n);if(err)return nullptr;a[count].slotName=name.s[0];return a+count++;
 }
 bool UnoVM::set(const char* n,Val v){Val* slot=variableSlot(n);if(!slot)return false;*slot=v;return true;}
 UnoVM::Val UnoVM::member(Val v,const char* n){
