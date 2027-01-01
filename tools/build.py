@@ -126,6 +126,18 @@ def patch_primary_buses(core):
   this->_is_sci = cfg_is_sci;
 #endif""")
 
+    # Drop ISR references too. Reuse the failed registration cleanup
+    # so any unexpected request still restores interrupts.
+    irq = core / "cores/arduino/IRQManager.cpp"
+    for kind in ("IRQ_SCI_I2C_MASTER", "IRQ_I2C_SLAVE", "IRQ_SCI_SPI_MASTER"):
+        replace_checked(irq, f"else if(p == {kind} && cfg != NULL) {{",
+                        f"""else if (p == {kind} && cfg != NULL) {{
+#ifdef UNOPYTHON_PRIMARY_BUSES
+        rv = false;
+        goto end_config;
+#endif
+""")
+
 
 def patch_board_buffers(core, servo):
     """Match board resources to the four Servo handles in UnoBoardIO."""

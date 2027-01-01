@@ -112,6 +112,7 @@ jobs:
           nm=$(find "$RUNNER_TEMP/uno-toolchain" -name arm-none-eabi-nm -print -quit)
           elf=$(find "$RUNNER_TEMP/firmware" -name '*.elf' -print -quit)
           "$nm" -S -C -t d "$elf" > compact-symbols.txt
+          grep -E ' (iic_master|spi_rxi|sci_spi|sci_i2c|iic_slave|sci_uart)' compact-symbols.txt || true
           for uart in _UART1_ _UART2_ _UART3_; do
             grep -E " $uart([.]|$)" compact-symbols.txt
           done
@@ -122,6 +123,7 @@ jobs:
           python3 tools/build.py --keep-bus-drivers --keep-native-usb --toolchain "$RUNNER_TEMP/uno-toolchain" --output "$RUNNER_TEMP/usb-reference"
           ref=$(find "$RUNNER_TEMP/usb-reference" -name '*.elf' -print -quit)
           "$nm" -S -C -t d "$ref" > usb-reference.txt
+          grep -E ' (iic_master|spi_rxi|sci_spi|sci_i2c|iic_slave|sci_uart)' usb-reference.txt || true
           grep ' _cdcd_itf' usb-reference.txt
       - name: Enforce firmware size budget
         run: |
