@@ -126,6 +126,21 @@ def patch_primary_buses(core):
   this->_is_sci = cfg_is_sci;
 #endif""")
 
+    # Keep unreachable target-only members out of the primary controller.
+    # Inline static storage lets the linker discard each unused member.
+    # Never share these members between buses or in a target-capable build.
+    header = core / "libraries/Wire/Wire.h"
+    for field in ("iic_slave_instance_ctrl_t s_i2c_ctrl;",
+                  "i2c_slave_cfg_t  s_i2c_cfg;",
+                  "uint8_t tmp_buff[I2C_BUFFER_LENGTH];"):
+        replace_checked(header, "    " + field,
+                        "#ifdef UNOPYTHON_PRIMARY_BUSES\n    inline static " + field +
+                        "\n#else\n  " + field + "\n#endif")
+    wire = core / "libraries/Wire/Wire.cpp"
+    replace_checked(wire, "  irq_req.scfg = &s_i2c_cfg;",
+                    "#ifdef UNOPYTHON_PRIMARY_BUSES\n  irq_req.scfg = nullptr;\n"
+                    "#else\n  irq_req.scfg = &(s_i2c_cfg);\n#endif")
+
     # Drop ISR references too. Reuse the failed registration cleanup
     # so any unexpected request still restores interrupts.
     irq = core / "cores/arduino/IRQManager.cpp"
@@ -160,6 +175,16 @@ def patch_board_buffers(core, servo):
     replace_checked(path, "#define STORAGE_BUFF_DIM 512",
                     "#ifdef UNOPYTHON_BOARD_BUFFERS\n#define STORAGE_BUFF_DIM 128\n"
                     "#else\n#define STORAGE_BUFF_DIM (512)\n#endif")
+
+    # Only storage diagnostics need this scratch space. The global
+    # definition can be garbage-collected if there are no other callers.
+    for signature in ("const char *fmt, ...", "int condition, const char *fmt, ..."):
+        name = "rns_storage_dbg_if" if signature.startswith("int ") else "rns_storage_dbg"
+        start = f"static inline void {name}({signature})\n{{"
+        replace_checked(path, start,
+                        f"static inline void {name}({signature}) {{\n"
+                        "#ifdef UNOPYTHON_BOARD_BUFFERS\n"
+                        "    char rns_storage_dbg_buf[STORAGE_BUFF_DIM];\n#endif")
 
     # FlashFS and EEPROM use block access, not POSIX descriptors.
     # Keep stdin/out/err plus a spare, and use the same bound in every loop.

@@ -90,7 +90,7 @@ bool UnoVM::color(const Val* a,int n,uint8_t out[3]){
     const Val& v=n==1?cells[cell]:a[i];
     if((v.t!=INT&&v.t!=BOOL)||v.number()<0||v.number()>255)return false;
     out[i==2?2:1-i]=(uint8_t)v.number();
-    if(n==1)cell=links[cell];
+    if(n==1)cell=cells[cell].nextCell;
   }
   return true;
 }
