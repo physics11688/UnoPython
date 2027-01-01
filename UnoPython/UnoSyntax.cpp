@@ -81,6 +81,9 @@ int UnoVM::exceptionKind(const char* name){
  return position(name,"RuntimeError ValueError TypeError IndexError KeyError NameError ZeroDivisionError OverflowError OSError KeyboardInterrupt Exception")-1;
 }
 UnoVM::ErrKind UnoVM::classifyError(const char* msg){
+#ifdef UNOPYTHON_PACKED_ERRORS
+ char buf[80];msg=unoExplain(msg,buf);
+#endif
  // Each rule is the kind's digit and a part of the message; the first match counts.
  static const char rules[]=
   "9KeyboardInterrupt\0" "6division by zero\0" "5unknown name\0" "4dictionary key not found\0" "3index out of range\0"
@@ -134,7 +137,11 @@ UnoVM::Result UnoVM::tryStatement(int& i,int last,int indent,const char* p){
    if(!symbol(q,":")){char name[24];identifier(q,name,sizeof name);kind=exceptionKind(name);if(word(q,"as"))identifier(q,alias,sizeof alias);}
    if(kind==E_ANY||kind==errKind){
     const char* message=err;err=nullptr;errLine=0;currentLine=j;
-    if(*alias){Val v=str(message);if(err||!set(alias,v)){result=failure();break;}}
+    if(*alias){
+#ifdef UNOPYTHON_PACKED_ERRORS
+     char buf[80];message=unoExplain(message,buf);
+#endif
+     Val v=str(message);if(err||!set(alias,v)){result=failure();break;}}
     int end=blockEnd(j+1,indent);result=run(j+1,end,lines[j+1].indent(),false);break;
    }
   }

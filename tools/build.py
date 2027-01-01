@@ -141,6 +141,20 @@ def patch_primary_buses(core):
                     "#ifdef UNOPYTHON_PRIMARY_BUSES\n  irq_req.scfg = nullptr;\n"
                     "#else\n  irq_req.scfg = &(s_i2c_cfg);\n#endif")
 
+    # _begin rejects target mode before setting init_ok. Only the
+    # controller path can therefore be live during writes and shutdown.
+    for method in ("void TwoWire::end(void)", "size_t TwoWire::write(uint8_t data)",
+                   "size_t TwoWire::write(const uint8_t *data, size_t quantity)"):
+        replace_checked(wire, method + " {",
+                        method + "\n{\n#ifdef UNOPYTHON_PRIMARY_BUSES\n"
+                        "  constexpr bool is_master = true;\n#endif")
+    init = """      s_i2c_cfg.rxi_irq = FSP_INVALID_VECTOR;
+      s_i2c_cfg.txi_irq = FSP_INVALID_VECTOR;
+      s_i2c_cfg.tei_irq = FSP_INVALID_VECTOR;
+      s_i2c_cfg.tei_irq = FSP_INVALID_VECTOR;"""
+    replace_checked(wire, init, "#ifndef UNOPYTHON_PRIMARY_BUSES\n" +
+                    init.replace("      ", "    ") + "\n#endif")
+
     # Drop ISR references too. Reuse the failed registration cleanup
     # so any unexpected request still restores interrupts.
     irq = core / "cores/arduino/IRQManager.cpp"

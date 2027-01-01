@@ -3,6 +3,10 @@
 #include <stddef.h>
 #include <string.h>
 #include "UnoConfig.h"
+#ifdef UNOPYTHON_PACKED_ERRORS
+extern const signed char unoMessages[];
+const char* unoExplain(const char*,char (&)[80]);
+#endif
 
 // All persistent VM storage is bounded. Hardware access is injected by the host.
 struct UnoIO {
@@ -105,7 +109,12 @@ public:
   struct MemoryUsage {uint16_t strings,peakStrings,bytes,peakBytes;uint8_t cells,peakCells;};
   MemoryUsage memoryUsage() const{return {used,stringPeak,byteHigh,bytePeak,cellCount,cellPeak};}
   void reportMemory();
+#ifdef UNOPYTHON_PACKED_ERRORS
+  const char* error(char (&buf)[80]) const {return unoExplain(err,buf);}
+  bool interruptedError() const {return err && !strcmp(err,"KeyboardInterrupt");}
+#else
   const char* error() const {return err;}
+#endif
   int errorLine() const {return errLine;}
   static double sine(double x,int turn); // small build only: turn 0 sine, 1 cosine
 private:
