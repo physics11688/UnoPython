@@ -132,9 +132,9 @@ def main():
         flags.extend(["-flto", "-ffat-lto-objects"])
         # Merging single-use functions into the interpreter's recursive ones would
         # give every nested Python call the buffers of all of them.
-        flags.extend(["-fno-inline-functions-called-once", "-fno-inline-small-functions"])
+        flags.append("-fno-inline-functions-called-once")
     c = " ".join(flags)
-    link = "-flto -Os -fuse-linker-plugin -fno-inline-functions-called-once -fno-inline-small-functions" if not args.no_lto else ""
+    link = "-flto -Os -fuse-linker-plugin -fno-inline-functions-called-once" if not args.no_lto else ""
     if args.native_backtrace and not args.no_lto:
         link += " -Wl,-u,cm_backtrace_fault"
     run("compile", "--fqbn", FQBN, "--build-path", out,

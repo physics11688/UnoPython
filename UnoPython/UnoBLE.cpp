@@ -7,7 +7,7 @@ UnoVM::Val UnoVM::bleCall(int id,Val* a,int n){
  auto bad=[&](const char* msg){return failed(msg);};
  if(id==BLE_C&&n==0)return val(BLEOBJ);
  if(id==BLE_ACTIVE){
-  if(!n)return val(BOOL,bleActive);
+  if(!n)return boolVal(bleActive);
   if(n!=1||!numeric(a[0]))return bad("BLE.active expects a boolean");
   if(truth(a[0])){
    if(bleActive)return val();
@@ -27,7 +27,7 @@ UnoVM::Val UnoVM::bleCall(int id,Val* a,int n){
   if(!io.bleAdvertise(name))return bad("BLE advertising failed");return val();
  }
  if(id==BLE_STOP_ADV&&n==0){io.bleStopAdvertising();return val();}
- if(id==BLE_CONNECTED&&n==0)return val(BOOL,io.bleConnected());
+ if(id==BLE_CONNECTED&&n==0)return boolVal(io.bleConnected());
  if(id==BLE_POLL&&n==0){io.blePoll();return val();}
  if(id==BLE_READ&&n==0){uint8_t data[20];int count=io.bleRead(data,sizeof data);if(count<0||count>20)return bad("BLE read failed");return count?makeBytes(data,(size_t)count):val();}
  if(id==BLE_WRITE&&n==1){

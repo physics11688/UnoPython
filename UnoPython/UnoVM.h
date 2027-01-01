@@ -253,6 +253,7 @@ private:
   bool webServe(int,bool);
   void webClient(int);
   bool webReply(int,int,const char*,const uint8_t*,size_t);
+  static Val boolVal(bool b){return intVal(b,BOOL);}
   static Val val(Type t=NONE,double n=0);
   static Val intVal(int32_t x,Type t=INT){Val v;v.t=t;v.setInt(x);return v;}
   static double decimal(const char*);
