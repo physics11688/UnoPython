@@ -4,11 +4,11 @@
 UnoVM::Val UnoVM::slice(const Val& seq,const Val& first,const Val& last,const Val& stride){
  if(seq.t!=LIST&&seq.t!=STR&&seq.t!=BYTES)return failed("slice requires list, str or bytes");
  if((first.t!=NONE&&!whole(first))||(last.t!=NONE&&!whole(last))||(stride.t!=NONE&&!whole(stride)))return failed("slice indices must be integers or None");
- int64_t step=stride.t==NONE?1:(int64_t)stride.number();if(!step)return failed("slice step cannot be zero");
+ int64_t step=stride.t==NONE?1:(int64_t)stride.integer();if(!step)return failed("slice step cannot be zero");
  const int n=length(seq);
  auto bound=[&](const Val& v,bool start)->int64_t{
   if(v.t==NONE)return step>0?(start?0:n):(start?n-1:-1);
-  int64_t i=(int64_t)v.number();if(i<0)i+=n;
+  int64_t i=(int64_t)v.integer();if(i<0)i+=n;
   int64_t lo=step>0?0:-1,hi=step>0?n:n-1;
   return i<lo?lo:i>hi?hi:i;
  };
@@ -48,7 +48,7 @@ UnoVM::Val UnoVM::Parser::comprehension(bool dict,bool e){
   range=true;Val args[3];int n=0;
   do{if(n==3)return m.failed("range expects 1..3 arguments");args[n++]=expr(e);}while(!m.err&&symbol(p,","));
   if(m.err||!symbol(p,")"))return m.failed("expected ) after range");
-  if(e){for(int i=0;i<n;i++)if(!m.whole(args[i]))return m.failed("range expects integers");start=n==1?0:(int64_t)args[0].number();stop=(int64_t)args[n==1?0:1].number();step=n==3?(int64_t)args[2].number():1;if(!step)return m.failed("range step cannot be zero");}
+  if(e){for(int i=0;i<n;i++)if(!m.whole(args[i]))return m.failed("range expects integers");start=n==1?0:(int64_t)args[0].integer();stop=(int64_t)args[n==1?0:1].integer();step=n==3?(int64_t)args[2].integer():1;if(!step)return m.failed("range step cannot be zero");}
  }else{
   p=saved;iterable=expr(e);
   if(e&&!m.err){stop=m.length(iterable);if(stop<0)return m.failed("comprehension expects iterable");}

@@ -158,6 +158,10 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  test("import math as m\nfrom math import sqrt as root, floor\nprint(root(9),m.sin(0),m.cos(0),floor(-1.5),m.ceil(1.2))","3.0 0.0 1.0 -2 2\n");
  error("m.sqrt(-1)","domain");error("m.floor(1e20)","range");
  test("from time import ticks_diff, ticks_add\nprint(ticks_diff(2,1073741822),ticks_diff(1073741822,2),ticks_add(1073741823,2),ticks_add(0,-1))","4 -4 1 1073741823\n");
+ test("print(ticks_diff(536870912,0),ticks_add(0,-536870912),ticks_add(0,536870911))","-536870912 536870912 536870911\n");
+ error("ticks_add(0,-536870913)","invalid ticks");
+ error("ticks_add(0,536870912)","invalid ticks");
+ error("ticks_diff(0,-1)","invalid ticks");
  error("ticks_add(0,536870912)","invalid ticks");
  test("for c in 'abc':\n    print(c)\nfor b in b'A\\x00':\n    print(b)","a\nb\nc\n65\n0\n");
  test("print(65 in b'ABC',b'BC' in b'ABC',b'' in b'A',b'ABCD' not in b'ABC')","True True True True\n");
@@ -330,6 +334,8 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  // NeoPixel. The bytes go out as green, red, blue.
  vm.reset();
  test("from neopixel import NeoPixel\nn=NeoPixel(6,3)\nn[0]=(1,2,3)\nn[2]=[255,0,9]\nprint(len(n),n[0],n[1],n)\nn.write()","3 [1, 2, 3] [0, 0, 0] <NeoPixel>\n");
+ error("print(n[1431655766])","out of range");
+ error("n[1431655766]=(1,2,3)","out of range");
  assert(io.stripPin==6&&io.stripData==std::string("\x02\x01\x03\0\0\0\0\xff\x09",9));
  test("n.fill(7,8,9)\nn.write()","");assert(io.stripData=="\x08\x07\x09\x08\x07\x09\x08\x07\x09");
  test("n.fill((1,1,1))\nw=n.write\nw()","");assert(io.stripData==std::string(9,1));

@@ -126,11 +126,11 @@ uint32_t UnoVM::clockNow(){
 }
 
 UnoVM::Val UnoVM::partCall(int id,Val f,Val* a,int n){
-  auto within=[&](int j,double lo,double hi){return j<n&&whole(a[j])&&a[j].number()>=lo&&a[j].number()<=hi;};
-  if(id==MX_SHOW&&(n==1||(n==2&&within(1,10,2000)))&&(a[0].t==STR||numeric(a[0]))){showText(a[0],n==2?(int)a[1].number():80);return val();}
+  auto within=[&](int j,int lo,int hi){return j<n&&whole(a[j])&&a[j].integer()>=lo&&a[j].integer()<=hi;};
+  if(id==MX_SHOW&&(n==1||(n==2&&within(1,10,2000)))&&(a[0].t==STR||numeric(a[0]))){showText(a[0],n==2?(int)a[1].integer():80);return val();}
   if(id<=MX_IMAGE){
     if(id==MX_PIXEL&&(n==2||(n==3&&numeric(a[2])))&&within(0,0,11)&&within(1,0,7)){
-      uint16_t& row=picture[(int)a[1].number()];const uint16_t led=1U<<(int)a[0].number();
+      uint16_t& row=picture[(int)a[1].integer()];const uint16_t led=1U<<(int)a[0].integer();
       if(n==2)return intVal((row&led)!=0);
       if(truth(a[2]))row|=led;else row&=~led;
     }else if((id==MX_FILL&&n==1&&numeric(a[0]))||(id==MX_CLEAR&&!n)){
@@ -159,16 +159,16 @@ UnoVM::Val UnoVM::partCall(int id,Val f,Val* a,int n){
     if((pin==2||pin==3)&&irqHandlers[pin-2]>=0)return failed("pin is in use by IRQ");
     stopTone();
     tonePin=pin;
-    if(play)playNotes(cstr(a[1]),pin,n==3?(int)a[2].number():120);
-    else if(!io.tone(pin,(int)a[1].number()))fail("sound unavailable");
-    else if(n==3)rest((uint32_t)a[2].number());
+    if(play)playNotes(cstr(a[1]),pin,n==3?(int)a[2].integer():120);
+    else if(!io.tone(pin,(int)a[1].integer()))fail("sound unavailable");
+    else if(n==3)rest((uint32_t)a[2].integer());
     else return val(); // sounds until music.stop()
     stopTone();return val();
   }
   if(id==NP_C&&n==2&&within(1,1,150)){
     int pin=partPin(a[0]);if(err)return val();
-    Val v=bytesBuffer((size_t)a[1].number()*3);if(err)return val();
-    v.bytes()->len=(uint16_t)a[1].number()*3;memset(byteData(*v.bytes()),0,v.bytes()->len);
+    Val v=bytesBuffer((size_t)a[1].integer()*3);if(err)return val();
+    v.bytes()->len=(uint16_t)a[1].integer()*3;memset(byteData(*v.bytes()),0,v.bytes()->len);
     v.t=STRIP;v.aux=(uint8_t)pin;return v;
   }
   if(id==NP_FILL){

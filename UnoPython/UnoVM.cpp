@@ -112,7 +112,7 @@ UnoVM::Val UnoVM::member(Val v,const char* n){
     if(v.number()==NETWORK)if(int at=position(n,"STA_IF AP_IF"))return intVal(at-1);
     if(v.number()==SOCKET)if(int at=position(n,"SOCK_STREAM AF_INET SOCK_DGRAM"))return intVal(at==1?1:2);
   }
-  if(v.t==NATIVE&&v.number()==PIN_C)if(int at=position(n,"IN OUT PULL_UP IRQ_RISING IRQ_FALLING"))return intVal(at>3?at-3:at-1);
+  if(v.t==NATIVE&&v.integer()==PIN_C)if(int at=position(n,"IN OUT PULL_UP IRQ_RISING IRQ_FALLING"))return intVal(at>3?at-3:at-1);
   const int kind=v.t==PIN?v.aux:v.t==MOD||v.t==BUS?(int)v.number():0;
   for(const Names& row:names)if(row.type==v.t&&row.kind==kind){
     int at=position(n,row.words);if(!at)break;
@@ -127,8 +127,8 @@ UnoVM::Val UnoVM::member(Val v,const char* n){
 // are recursive, and every nested level would otherwise carry the buffers.
 __attribute__((noinline)) UnoVM::Val UnoVM::decodeBytes(const Val& f){char b[MAX_PACKET+1];memcpy(b,byteData(*f.bytes()),f.bytes()->len);b[f.bytes()->len]=0;return str(b);}
 __attribute__((noinline)) UnoVM::Val UnoVM::concat(const Val& a,const Val& b){char tmp[192];size_t x=strlen(cstr(a)),y=strlen(cstr(b));if(x+y>=sizeof(tmp))return failed("string too long");memcpy(tmp,cstr(a),x);memcpy(tmp+x,cstr(b),y+1);return str(tmp);}
-UnoVM::Val UnoVM::call(const Val& f,Val* a,int n){int fid=f.t==NATIVE?(int)f.number():0;if(f.t==NATIVE&&fid>=FUNC_ID&&fid<FUNC_ID+FUNCS){if(f.tag()!=runGeneration)return failed("function is only valid in its source run");return functionCall(fid-FUNC_ID,a,n);}return callNative(f,a,n);}
-__attribute__((noinline)) UnoVM::Val UnoVM::callNative(Val f,Val* a,int n){if(f.t==CLASS||f.t==BOUND_METHOD)return objectCall(f,a,n);if(f.t==COLMETHOD)return collectionCall(f,a,n);if((f.t==BYTES||f.t==STR)&&f.aux==1){if(n!=0)return failed("encode/decode accepts no arguments");if(f.t==STR)return makeBytes((const uint8_t*)cstr(f),strlen(cstr(f)));if(memchr(byteData(*f.bytes()),0,f.bytes()->len))return failed("NUL cannot be decoded into UnoPython str");return decodeBytes(f);}if(f.t==STRIP&&f.tag())return partCall((int)f.tag(),f,a,n);if(f.t!=NATIVE)return failed("object is not callable");int id=(int)f.number();if(id>=MX_SHOW)return partCall(id,f,a,n);if(id>=FUNC_ID&&id<FUNC_ID+FUNCS){if(f.tag()!=runGeneration)return failed("function is only valid in its source run");return functionCall(id-100,a,n);}if(id>=BLE_C&&id<=BLE_POLL)return bleCall(id,a,n);if(id==I_SCAN)return peripheralCall(id,f,a,n);if(id>=SERVO_C&&id<=SERVO_DETACH)return servoCall(id,f,a,n);if(id>=WEB_C&&id<W_START_AP)return webCall(id,f,a,n);if(id>=I2C_C&&id<W_START_AP)return peripheralCall(id,f,a,n);if(id>=S_C&&id<W_START_AP)return netCall(id,f,a,n);
+UnoVM::Val UnoVM::call(const Val& f,Val* a,int n){int fid=f.t==NATIVE?(int)f.integer():0;if(f.t==NATIVE&&fid>=FUNC_ID&&fid<FUNC_ID+FUNCS){if(f.tag()!=runGeneration)return failed("function is only valid in its source run");return functionCall(fid-FUNC_ID,a,n);}return callNative(f,a,n);}
+__attribute__((noinline)) UnoVM::Val UnoVM::callNative(Val f,Val* a,int n){if(f.t==CLASS||f.t==BOUND_METHOD)return objectCall(f,a,n);if(f.t==COLMETHOD)return collectionCall(f,a,n);if((f.t==BYTES||f.t==STR)&&f.aux==1){if(n!=0)return failed("encode/decode accepts no arguments");if(f.t==STR)return makeBytes((const uint8_t*)cstr(f),strlen(cstr(f)));if(memchr(byteData(*f.bytes()),0,f.bytes()->len))return failed("NUL cannot be decoded into UnoPython str");return decodeBytes(f);}if(f.t==STRIP&&f.tag())return partCall((int)f.tag(),f,a,n);if(f.t!=NATIVE)return failed("object is not callable");int id=(int)f.integer();if(id>=MX_SHOW)return partCall(id,f,a,n);if(id>=FUNC_ID&&id<FUNC_ID+FUNCS){if(f.tag()!=runGeneration)return failed("function is only valid in its source run");return functionCall(id-100,a,n);}if(id>=BLE_C&&id<=BLE_POLL)return bleCall(id,a,n);if(id==I_SCAN)return peripheralCall(id,f,a,n);if(id>=SERVO_C&&id<=SERVO_DETACH)return servoCall(id,f,a,n);if(id>=WEB_C&&id<W_START_AP)return webCall(id,f,a,n);if(id>=I2C_C&&id<W_START_AP)return peripheralCall(id,f,a,n);if(id>=S_C&&id<W_START_AP)return netCall(id,f,a,n);
   if(id==STR_C){if(n!=1)return failed("str expects one argument");return scalarString(a[0]);}
   if(id==MIN_C||id==MAX_C){if(n<1||(n==1&&a[0].t!=LIST))return failed("min/max expects a numeric list or multiple numbers");int count=n==1?a[0].col()->len:n;if(!count)return failed("min/max of empty list");Val best;int cell=n==1?a[0].col()->head:CELL_END;for(int i=0;i<count;i++){const Val& item=n==1?cells[cell]:a[i];if(n==1)cell=links[cell];if(!numeric(item))return failed("min/max expects numeric items");if(!i||(id==MIN_C?item.number()<best.number():item.number()>best.number()))best=item;}return best;}
   if(id>=M_SQRT&&id<=M_CEIL){if(n!=1||!numeric(a[0]))return failed("math function expects one number");double x=a[0].number(),y=0;switch(id){case M_SQRT:y=sqrt(x);break;case M_SIN:
@@ -138,7 +138,14 @@ __attribute__((noinline)) UnoVM::Val UnoVM::callNative(Val f,Val* a,int n){if(f.
  y=sin(x);break;case M_COS:y=cos(x);break;case M_TAN:y=tan(x);break;
 #endif
 case M_FLOOR:y=floor(x);break;case M_CEIL:y=0-floor(-x);break;}bool integer=id==M_FLOOR||id==M_CEIL;if(!isfinite(y)||(integer&&(y<-2147483648.0||y>2147483647.0)))return failed("math domain or range error");return val(integer?INT:FLOAT,y);}
-  if(id==TICKS_DIFF||id==TICKS_ADD){if(n!=2||!whole(a[0])||!whole(a[1])||a[0].number()<0||a[0].number()>=1073741824.0||(id==TICKS_DIFF&&(a[1].number()<0||a[1].number()>=1073741824.0))||(id==TICKS_ADD&&(a[1].number()<-536870912.0||a[1].number()>=536870912.0)))return failed("invalid ticks arguments");int64_t x=(int64_t)a[0].number(),y=(int64_t)a[1].number();uint32_t r=(uint32_t)(id==TICKS_DIFF?x-y:x+y)&0x3fffffffUL;return val(INT,id==TICKS_DIFF&&r>=0x20000000UL?(int64_t)r-1073741824LL:(int64_t)r);}
+  if(id==TICKS_DIFF||id==TICKS_ADD){
+    if(n!=2||!whole(a[0])||!whole(a[1]))return failed("invalid ticks arguments");
+    const uint32_t x=a[0].integer(),y=a[1].integer(),mask=0x3fffffffU;
+    const bool diff=id==TICKS_DIFF;
+    if(x>mask||(diff?y:y+0x20000000U)>mask)return failed("invalid ticks arguments");
+    int32_t r=(diff?x-y:x+y)&mask;
+    return intVal(diff&&r>=0x20000000?r-0x40000000:r);
+  }
   if(id==LIST_C||id==DICT_C){if(n>1||(n&&id==DICT_C&&a[0].t!=DICT)||(n&&id==LIST_C&&a[0].t!=LIST&&a[0].t!=DICT&&a[0].t!=IPTUP&&a[0].t!=ADDR&&a[0].t!=BYTES&&a[0].t!=STR))return failed("unsupported collection constructor arguments");Val out=newCollection(id==LIST_C?LIST:DICT);if(err)return val();if(n){
     // A constructor does not run user code while copying. Traverse the
     // source's existing links once instead of indexing from its head.
@@ -156,18 +163,18 @@ case M_FLOOR:y=floor(x);break;case M_CEIL:y=0-floor(-x);break;}bool integer=id==
   if(id==PRINT){for(int i=0;i<n;i++){if(i)io.text(" ");show(a[i]);}io.text("\n");return val();}
   if(id==INT_C||id==FLOAT_C||id==BOOL_C||id==ABS_C||id==LEN_C){if(n!=1)return failed("expected one argument");if(id==BOOL_C)return boolVal(truth(a[0]));if(id==LEN_C){int len=length(a[0]);if(len>=0)return intVal(len);return failed("len expects a sequence or dictionary");}double x=0;if(a[0].t==STR&&(id==INT_C||id==FLOAT_C)){const char* p=cstr(a[0]);while(isspace((unsigned char)*p))p++;const char* start=p;if(*p=='+'||*p=='-')p++;bool digits=false;while(isdigit((unsigned char)*p)){digits=true;p++;}if(id==FLOAT_C&&*p=='.'){p++;while(isdigit((unsigned char)*p)){digits=true;p++;}}if(!digits)return failed("invalid numeric string");if(id==FLOAT_C&&(*p=='e'||*p=='E')){p++;if(*p=='+'||*p=='-')p++;if(!isdigit((unsigned char)*p))return failed("invalid numeric string");while(isdigit((unsigned char)*p))p++;}while(isspace((unsigned char)*p))p++;if(*p)return failed("invalid numeric string");x=decimal(start);if(!isfinite(x))return failed("numeric string out of range");}else if(!numeric(a[0]))return failed("expected number");else x=a[0].number();if(id==FLOAT_C)return val(FLOAT,x);if(id==ABS_C){x=fabs(x);if(a[0].t!=FLOAT&&x>2147483647.0)return failed("integer overflow");return val(a[0].t==FLOAT?FLOAT:INT,x);}x=trunc(x);if(x<-2147483648.0||x>2147483647.0)return failed("integer overflow");return val(INT,x);}
   if(id==DAC_C){if(n!=1||((a[0].t!=PIN||a[0].aux!=0)&&!whole(a[0]))||a[0].number()!=14)return failed("DAC requires A0 (14)");Val r=val(PIN,14);r.aux=3;return r;}
-  if(id==DAC_WRITE||id==DAC_U16){int top=id==DAC_WRITE?4095:65535;if(n!=1||!whole(a[0])||a[0].number()<0||a[0].number()>top)return failed("invalid DAC value");uint32_t value=(uint32_t)a[0].number();if(id==DAC_U16)value=(value*4095UL+32767UL)/65535UL;io.dac(f.aux,(int)value);return val();}
+  if(id==DAC_WRITE||id==DAC_U16){int top=id==DAC_WRITE?4095:65535;if(n!=1||!whole(a[0])||a[0].integer()<0||a[0].integer()>top)return failed("invalid DAC value");uint32_t value=(uint32_t)a[0].integer();if(id==DAC_U16)value=(value*4095UL+32767UL)/65535UL;io.dac(f.aux,(int)value);return val();}
   if(id==PIN_C||id==ADC_C||id==PWM_C){if(n<1||n>(id==PIN_C?3:1))return failed("invalid constructor arguments");if(a[0].t!=PIN&&!whole(a[0]))return failed("expected pin number");double pin=a[0].number();if(pin<0||pin>19)return failed("pin must be 0..19 (A0..A5 = 14..19)");if(servoPinBusy((int)pin)&&(id!=PIN_C||n>1))return failed("pin is in use by Servo");if(id==ADC_C&&(pin<14||pin>19))return failed("ADC requires A0..A5 (14..19)");if(id==PWM_C&&!(pin==3||pin==5||pin==6||pin==9||pin==10||pin==11))return failed("not a PWM pin");Val r=val(PIN,pin);r.aux=id==ADC_C?1:id==PWM_C?2:0;if(id==PIN_C&&n>=2){if(!whole(a[1])||(a[1].number()!=0&&a[1].number()!=1))return failed("invalid Pin mode");int mode=(int)a[1].number();if(n==3){if(mode!=0||!whole(a[2])||a[2].number()!=2)return failed("only Pin.PULL_UP on input supported");mode=2;}io.mode(pin,mode);}if(id==PWM_C)io.mode(pin,1);return r;}
   if((id==P_VALUE||id==P_ON||id==P_OFF||id==P_TOGGLE||id==P_READ||id==P_DUTY||id==P_IRQ)&&servoPinBusy(f.aux))return failed("pin is in use by Servo");
   if(id==P_VALUE){if(n==0)return intVal(io.read(f.aux)!=0);if(n==1&&numeric(a[0])){io.write(f.aux,truth(a[0]));return val();}}
   if((id==P_ON||id==P_OFF||id==P_TOGGLE)&&n==0){io.write(f.aux,id==P_ON?1:id==P_OFF?0:!io.read(f.aux));return val();}
   if(id==P_READ&&n==0)return intVal(io.adc(f.aux));
-  if(id==P_DUTY&&n==1&&whole(a[0])&&a[0].number()>=0&&a[0].number()<=65535){io.pwm(f.aux,(int)(a[0].number()*255.0/65535.0+0.5));return val();}
+  if(id==P_DUTY&&n==1&&whole(a[0])&&a[0].integer()>=0&&a[0].integer()<=65535){io.pwm(f.aux,(a[0].integer()+128)/257);return val();}
   if((id==SLEEP||id==SLEEP_MS)&&n==1&&numeric(a[0])){double ms=a[0].number()*(id==SLEEP?1000:1);if(!isfinite(ms)||ms<0||ms>2147483647.0)return failed("invalid sleep duration");io.pause((uint32_t)ms);if(io.interrupted())fail("KeyboardInterrupt");return val();}
   if(id==TICKS_MS&&n==0)return intVal(io.ticks()&0x3fffffffUL);
   if(bleActive&&id>=W_ACTIVE&&id<=W_CONFIG)return failed("disable BLE before using Wi-Fi");
   if(bleActive&&id==W_START_AP)return failed("disable BLE before using Wi-Fi");
-  if(id==WLAN_C&&n==1&&whole(a[0])&&(a[0].number()==0||a[0].number()==1))return val(WLAN,a[0].number());
+  if(id==WLAN_C&&n==1&&whole(a[0])&&(a[0].integer()==0||a[0].integer()==1))return val(WLAN,a[0].integer());
   if(webRunning&&(id==W_CONNECT||id==W_DISCONNECT||id==W_START_AP||(id==W_ACTIVE&&n)))return failed("cannot reconfigure Wi-Fi inside web handler");
   if(id==W_ACTIVE){bool& enabled=f.aux?apActive:stationActive;if(n==0)return boolVal(enabled);if(n==1&&numeric(a[0])){enabled=truth(a[0]);if(!enabled){if(f.aux&&io.wifiAPRunning()){closeAll();io.wifiStopAP();}else if(!f.aux&&!io.wifiAPRunning()){closeAll();io.wifiDisconnect();}}return val();}}
   if(id==W_CONNECT&&(!n||((n==1||n==2)&&a[0].t==STR&&(n==1||a[1].t==STR)))){if(f.aux||!stationActive)return failed("connect requires active STA_IF");char ownName[33],ownPass[64];if(!n&&!io.wifiSaved(ownName,ownPass))return failed("no saved Wi-Fi settings");const char* ssid=n?cstr(a[0]):ownName;const char* pass=n==2?cstr(a[1]):n?"":ownPass;if(!*ssid||strlen(ssid)>32||strlen(pass)>63||strpbrk(ssid,"\r\n")||strpbrk(pass,"\r\n"))return failed("invalid Wi-Fi credentials");closeAll();if(io.wifiAPRunning())io.wifiStopAP();apActive=false;if(!io.wifiConnect(ssid,pass))fail("Wi-Fi connection failed");return val();}
@@ -233,7 +240,7 @@ UnoVM::Val UnoVM::Parser::atom(bool e){ws(p);Val v=val();if(*p=='['){++p;if(hasC
 // (host, port) is an address. Three or more items, such as a colour, make a list.
 __attribute__((noinline)) void UnoVM::Parser::tuple(Val& v,bool e){
   Val item=expr(e);bool more=symbol(p,",")&&(ws(p),*p!=')');
-  if(!more){if(e&&!m.err){if(v.t!=STR||!m.whole(item)||item.number()<0||item.number()>65535)m.fail("only (host, port) tuples supported");else v=m.address(m.cstr(v),(int)item.number());}return;}
+  if(!more){if(e&&!m.err){if(v.t!=STR||!m.whole(item)||item.integer()<0||item.integer()>65535)m.fail("only (host, port) tuples supported");else v=m.address(m.cstr(v),(int)item.integer());}return;}
   Val list;if(e&&!m.err){list=m.newCollection(LIST);if(!m.err)m.addItem(list,v,val());if(!m.err)m.addItem(list,item,val());}
   do{item=expr(e);if(e&&!m.err)m.addItem(list,item,val());ws(p);if(!symbol(p,","))break;ws(p);}while(!m.err&&*p!=')');
   v=list;
