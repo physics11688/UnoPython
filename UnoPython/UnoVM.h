@@ -119,6 +119,14 @@ private:
   static constexpr size_t BYTE_ARENA=1152;
   struct ByteBlock {uint16_t refs=0,len=0,port=0;uint8_t ip[4]={};uint16_t offset=0;bool literal=false;};
   uint8_t byteArena[BYTE_ARENA];
+public:
+  // The host can borrow this buffer ONLY between reset() and the next
+  // execution, with no live VM values. Never use it for the program itself.
+  template<size_t Required> char* idleScratch(){
+    static_assert(Required<=BYTE_ARENA,"idle buffer too small");
+    return reinterpret_cast<char*>(byteArena);
+  }
+private:
   uint16_t byteHigh=0,bytePeak=0;
   uint8_t* byteData(const ByteBlock& b){return byteArena+b.offset;}
   void compactBytes();
@@ -254,7 +262,9 @@ private:
   void webClient(int);
   bool webReply(int,int,const char*,const uint8_t*,size_t);
   static Val boolVal(bool b){return intVal(b,BOOL);}
-  static Val val(Type t=NONE,double n=0);
+  // Zero-initialized values need no floating point argument or conversion.
+  static Val val(Type t=NONE){Val v;v.t=t;return v;}
+  static Val val(Type t,double n);
   static Val intVal(int32_t x,Type t=INT){Val v;v.t=t;v.setInt(x);return v;}
   static double decimal(const char*);
   static double powerNumber(double,double);

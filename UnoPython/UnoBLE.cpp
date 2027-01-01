@@ -34,7 +34,7 @@ UnoVM::Val UnoVM::bleCall(int id,Val* a,int n){
   const uint8_t* data;size_t size;if(!payload(a[0],data,size))return val();
   if(!size||size>20)return bad("BLE write requires 1..20 bytes");
   if(!io.bleConnected())return bad("BLE central is not connected");
-  if(!io.bleWrite(data,size))return bad("BLE write failed");return val(INT,size);
+  if(!io.bleWrite(data,size))return bad("BLE write failed");return intVal(size);
  }
  return bad("invalid BLE arguments");
 }

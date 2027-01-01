@@ -131,7 +131,7 @@ UnoVM::Val UnoVM::partCall(int id,Val f,Val* a,int n){
   if(id<=MX_IMAGE){
     if(id==MX_PIXEL&&(n==2||(n==3&&numeric(a[2])))&&within(0,0,11)&&within(1,0,7)){
       uint16_t& row=picture[(int)a[1].number()];const uint16_t led=1U<<(int)a[0].number();
-      if(n==2)return val(INT,(row&led)!=0);
+      if(n==2)return intVal((row&led)!=0);
       if(truth(a[2]))row|=led;else row&=~led;
     }else if((id==MX_FILL&&n==1&&numeric(a[0]))||(id==MX_CLEAR&&!n)){
       for(auto& row:picture)row=n&&truth(a[0])?0xfff:0;
@@ -216,7 +216,7 @@ UnoVM::Val UnoVM::partCall(int id,Val f,Val* a,int n){
     for(int size;days>=(size=month==1?28+leap():30+((0xad5>>month)&1));month++)days-=size;
     const int parts[]={year,month+1,days+1,rest/3600,rest/60%60,rest%60,weekday,yearDay};
     Val out=newCollection(LIST);
-    for(int part:parts)if(!err)addItem(out,val(INT,part),val());
+    for(int part:parts)if(!err)addItem(out,intVal(part),val());
     return out;
   }
   return failed("invalid arguments or unsupported call");

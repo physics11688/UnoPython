@@ -16,13 +16,13 @@ UnoVM::Val UnoVM::peripheralCall(int id,Val f,Val* a,int n){
   if(n>=3){if(!within(2,0,1))return bad("SPI polarity must be 0 or 1");polarity=(int)a[2].number();}
   if(n==4){if(!within(3,0,1))return bad("SPI phase must be 0 or 1");phase=(int)a[3].number();}
   if(!io.busBegin(bus,rate,polarity,phase))return bad("bus initialization failed");return val(BUS,bus);}
- if(id==I_SCAN){if(n!=0)return bad("scan expects no arguments");Val result=newCollection(LIST);if(err)return val();for(int addr=8;addr<=119;addr++){if(io.interrupted())return bad("KeyboardInterrupt");int r=io.i2cProbe(addr);if(r<0)return bad("I2C scan bus error");if(r&& !addItem(result,val(INT,addr),val()))return val();}return result;}
+ if(id==I_SCAN){if(n!=0)return bad("scan expects no arguments");Val result=newCollection(LIST);if(err)return val();for(int addr=8;addr<=119;addr++){if(io.interrupted())return bad("KeyboardInterrupt");int r=io.i2cProbe(addr);if(r<0)return bad("I2C scan bus error");if(r&& !addItem(result,intVal(addr),val()))return val();}return result;}
  const uint8_t* data=nullptr;size_t size=0;
- if(id==I_WRITE||id==I_WRITEMEM){bool mem=id==I_WRITEMEM;if(n!=(mem?3:2)||!within(0,8,119)||(mem&&!within(1,0,255)))return bad("invalid I2C address/register");if(!payload(a[mem?2:1],data,size))return val();if(size>(mem?31:32))return bad("I2C write limit 32 bytes including register");uint8_t b[32];if(mem){b[0]=(uint8_t)a[1].number();memcpy(b+1,data,size);data=b;size++;}int r=io.i2cWrite((int)a[0].number(),data,size,true);if(r!=(int)size)return bad("I2C write failed or NACK");return mem?val():val(INT,r);}
+ if(id==I_WRITE||id==I_WRITEMEM){bool mem=id==I_WRITEMEM;if(n!=(mem?3:2)||!within(0,8,119)||(mem&&!within(1,0,255)))return bad("invalid I2C address/register");if(!payload(a[mem?2:1],data,size))return val();if(size>(mem?31:32))return bad("I2C write limit 32 bytes including register");uint8_t b[32];if(mem){b[0]=(uint8_t)a[1].number();memcpy(b+1,data,size);data=b;size++;}int r=io.i2cWrite((int)a[0].number(),data,size,true);if(r!=(int)size)return bad("I2C write failed or NACK");return mem?val():intVal(r);}
  if(id==I_READ||id==I_READMEM){bool mem=id==I_READMEM;if(n!=(mem?3:2)||!within(0,8,119)||(mem&&!within(1,0,255))||!within(mem?2:1,1,32))return bad("I2C read expects address, optional register, 1..32 bytes");Val out=bytesBuffer((size_t)a[mem?2:1].number());if(err)return val();int addr=(int)a[0].number();int count=(int)a[mem?2:1].number();if(mem){uint8_t reg=(uint8_t)a[1].number();if(io.i2cWrite(addr,&reg,1,false)!=1)return bad("I2C register select failed");}int r=io.i2cRead(addr,byteData(*out.bytes()),count);if(r!=count)return bad("I2C short read or NACK");out.bytes()->len=r;return out;}
- if(id==SP_WRITE||id==SP_TRANSFER||id==U_WRITE){if(n!=1)return bad("expected one bytes argument");if(!payload(a[0],data,size))return val();if(size>MAX_PACKET)return bad("transfer limit 512 bytes");if(id==U_WRITE){int r=io.uartWrite(data,size);if(r<0||r>(int)size)return bad("UART write failed");return val(INT,r);}if(id==SP_WRITE){if(io.spiTransfer(data,nullptr,size)!=(int)size)return bad("SPI write failed");return val();}Val out=bytesBuffer(size);if(err)return val();if(!payload(a[0],data,size))return val();int r=io.spiTransfer(data,byteData(*out.bytes()),size);if(r!=(int)size)return bad("SPI transfer failed");out.bytes()->len=r;return out;}
+ if(id==SP_WRITE||id==SP_TRANSFER||id==U_WRITE){if(n!=1)return bad("expected one bytes argument");if(!payload(a[0],data,size))return val();if(size>MAX_PACKET)return bad("transfer limit 512 bytes");if(id==U_WRITE){int r=io.uartWrite(data,size);if(r<0||r>(int)size)return bad("UART write failed");return intVal(r);}if(id==SP_WRITE){if(io.spiTransfer(data,nullptr,size)!=(int)size)return bad("SPI write failed");return val();}Val out=bytesBuffer(size);if(err)return val();if(!payload(a[0],data,size))return val();int r=io.spiTransfer(data,byteData(*out.bytes()),size);if(r!=(int)size)return bad("SPI transfer failed");out.bytes()->len=r;return out;}
  if(id==SP_READ||id==U_READ){if(n<1||n>(id==SP_READ?2:1)||!within(0,1,MAX_PACKET)||(n==2&&!within(1,0,255)))return bad("read size must be 1..512");Val out=bytesBuffer((size_t)a[0].number());if(err)return val();int count=(int)a[0].number();int r;if(id==SP_READ){uint8_t b[MAX_PACKET];memset(b,n==2?(int)a[1].number():0,count);r=io.spiTransfer(b,byteData(*out.bytes()),count);if(r!=count)return bad("SPI read failed");}else {r=io.uartRead(byteData(*out.bytes()),count);if(r==0)return val();}if(r<0||r>count)return bad("read failed");out.bytes()->len=r;return out;}
- if(id==U_ANY&&n==0){int r=io.uartAny();if(r<0)return bad("UART unavailable");return val(INT,r);}return bad("invalid peripheral arguments");
+ if(id==U_ANY&&n==0){int r=io.uartAny();if(r<0)return bad("UART unavailable");return intVal(r);}return bad("invalid peripheral arguments");
 }
 
 // Servo handles survive REPL commands, but are invalidated by detach/reset.
@@ -49,8 +49,8 @@ UnoVM::Val UnoVM::servoCall(int id,Val f,Val* a,int n){
  if(i==SERVO_SLOTS)return bad("Servo is detached");
  auto& s=servos[i];
  if(id==SERVO_DETACH&&n==0){io.servoDetach(i,s.pin);s.pin=-1;return val();}
- if(id==SERVO_READ&&n==0)return val(INT,((s.pulse-s.lo)*180+(s.hi-s.lo)/2)/(s.hi-s.lo));
- if(id==SERVO_READ_US&&n==0)return val(INT,s.pulse);
+ if(id==SERVO_READ&&n==0)return intVal(((s.pulse-s.lo)*180+(s.hi-s.lo)/2)/(s.hi-s.lo));
+ if(id==SERVO_READ_US&&n==0)return intVal(s.pulse);
  if(id==SERVO_WRITE&&n==1&&within(0,0,180)){s.pulse=s.lo+((int)a[0].number()*(s.hi-s.lo)+90)/180;io.servoPulse(i,s.pulse);return val();}
  if(id==SERVO_US&&n==1&&within(0,s.lo,s.hi)){s.pulse=(int)a[0].number();io.servoPulse(i,s.pulse);return val();}
  return bad("invalid Servo arguments: angle 0..180 or pulse within configured range");

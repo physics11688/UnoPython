@@ -72,7 +72,7 @@ UnoVM::Val UnoVM::objectMember(Val v,const char* name){
  }
  int fn=findMethod(c,name);
  if(fn<0)return failed("unknown object attribute");
- if(v.t==CLASS){Val method=val(NATIVE,FUNC_ID+fn);method.setTag(runGeneration);return method;}
+ if(v.t==CLASS){Val method=intVal(FUNC_ID+fn,NATIVE);method.setTag(runGeneration);return method;}
  v.t=BOUND_METHOD;v.aux=(uint8_t)fn;return v;
 }
 bool UnoVM::putAttribute(Val v,const char* name,Val item){

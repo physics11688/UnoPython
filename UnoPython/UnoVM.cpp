@@ -56,8 +56,8 @@ bool UnoVM::colon(const char* p){return symbol(p,":")&&end(p);}
 static inline bool sameName(const char* a,const char* b){return *a==*b&&!strcmp(a,b);}
 bool UnoVM::get(const char* n,Val& v){if(frameCount){Frame& f=frames[frameCount-1];for(int i=f.count-1;i>=0;--i)if(sameName(n,strings+f.vars[i].slotName)){v=f.vars[i];return true;}}for(int i=globalCount-1;i>=0;--i)if(sameName(n,strings+globals[i].slotName)){v=globals[i];return true;}
   static const uint8_t ids[]={PRINT,INT_C,FLOAT_C,BOOL_C,ABS_C,LEN_C,LIST_C,DICT_C,SUM_C,STR_C,MIN_C,MAX_C};
-  if(int at=position(n,"print int float bool abs len list dict sum str min max")){v=val(NATIVE,ids[at-1]);return true;}
-  for(int i=0;i<funcCount;i++)if(!funcs[i].owner&&!strcmp(n,strings+funcs[i].name)){v=val(NATIVE,FUNC_ID+i);v.setTag(runGeneration);return true;}for(int i=0;i<classCount;i++)if(!strcmp(n,strings+classes[i].name)){v=val(CLASS,i);v.setTag(runGeneration);return true;}return false;}
+  if(int at=position(n,"print int float bool abs len list dict sum str min max")){v=intVal(ids[at-1],NATIVE);return true;}
+  for(int i=0;i<funcCount;i++)if(!funcs[i].owner&&!strcmp(n,strings+funcs[i].name)){v=intVal(FUNC_ID+i,NATIVE);v.setTag(runGeneration);return true;}for(int i=0;i<classCount;i++)if(!strcmp(n,strings+classes[i].name)){v=intVal(i,CLASS);v.setTag(runGeneration);return true;}return false;}
 // Variable arrays never move during a script run. A loop can reuse its slot
 // across iterations, including string compaction and nested function calls.
 UnoVM::Val* UnoVM::variableSlot(const char* n){
@@ -116,7 +116,7 @@ UnoVM::Val UnoVM::member(Val v,const char* n){
   const int kind=v.t==PIN?v.aux:v.t==MOD||v.t==BUS?(int)v.number():0;
   for(const Names& row:names)if(row.type==v.t&&row.kind==kind){
     int at=position(n,row.words);if(!at)break;
-    Val r=val(NATIVE,row.ids[at-1]);
+    Val r=intVal(row.ids[at-1],NATIVE);
     if(oneOf(v.t,1UL<<SOCK|1UL<<RESPONSE|1UL<<SERVO|1UL<<WEB))r.setTag(v.tag());
     if(oneOf(v.t,1UL<<BUS|1UL<<PIN|1UL<<WLAN))r.aux=(uint8_t)v.number();
     return r;
