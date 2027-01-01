@@ -129,7 +129,8 @@ def patch_primary_buses(core):
     # Drop ISR references too. Reuse the failed registration cleanup
     # so any unexpected request still restores interrupts.
     irq = core / "cores/arduino/IRQManager.cpp"
-    for kind in ("IRQ_SCI_I2C_MASTER", "IRQ_I2C_SLAVE", "IRQ_SCI_SPI_MASTER"):
+    for kind in ("IRQ_SCI_I2C_MASTER", "IRQ_I2C_SLAVE", "IRQ_SCI_SPI_MASTER",
+                 "IRQ_CAN", "IRQ_RTC"):
         replace_checked(irq, f"else if(p == {kind} && cfg != NULL) {{",
                         f"""else if (p == {kind} && cfg != NULL) {{
 #ifdef UNOPYTHON_PRIMARY_BUSES
@@ -160,6 +161,16 @@ def patch_board_buffers(core, servo):
                     "#ifdef UNOPYTHON_BOARD_BUFFERS\n#define STORAGE_BUFF_DIM 128\n"
                     "#else\n#define STORAGE_BUFF_DIM (512)\n#endif")
 
+    # FlashFS and EEPROM use block access, not POSIX descriptors.
+    # Keep stdin/out/err plus a spare, and use the same bound in every loop.
+    replace_checked(core / "libraries/Storage/storage_retarget.cpp",
+                    "#   define RETARGET_OPEN_MAX OPEN_MAX",
+                    """#ifdef UNOPYTHON_BOARD_BUFFERS
+#   define RETARGET_OPEN_MAX 4
+#else
+#   define RETARGET_OPEN_MAX (OPEN_MAX)
+#endif""")
+
 
 def main():
     host.use_safe_output()
@@ -173,7 +184,7 @@ def main():
     parser.add_argument("--direct-radio", action="store_true", help=argparse.SUPPRESS)  # now the default
     parser.add_argument("--omit-unused-globals", action="store_true", help="embedding sketch does not reference Wire1 or the global WiFi wrapper")
     parser.add_argument("--keep-bus-drivers", action="store_true",
-                        help="retain alternate SPI, I2C and target-mode drivers")
+                        help="retain alternate SPI, I2C, target-mode, CAN and RTC IRQ support")
     parser.add_argument("--keep-native-usb", action="store_true",
                         help="retain the unused SerialUSB object in addition to the stock UART bridge")
     parser.add_argument("--thumb-math", action="store_true", help="experimental Cortex-M4 checked integer assembly")
@@ -240,6 +251,7 @@ def main():
         if not args.keep_bus_drivers:
             patch_primary_buses(core)
             flags.append("-DUNOPYTHON_PRIMARY_BUSES=1")
+            flags.append("-fbuiltin")
         if not args.keep_native_usb:
             patch_bridge_serial(core)
             flags.append("-DUNOPYTHON_BRIDGE_ONLY=1")
