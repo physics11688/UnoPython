@@ -267,8 +267,15 @@ UnoVM::Val UnoVM::Parser::calc(const Val& a,const Val& b,char op){
    if(r&&((r<0)!=(y<0))){q--;r+=y;}
    return intVal(op=='%'?r:q);
   }
+#if defined(__clang__) || (defined(__GNUC__) && __GNUC__ >= 5)
+  int32_t z;
+  if(op=='+'?__builtin_add_overflow(x,y,&z):
+     op=='-'?__builtin_sub_overflow(x,y,&z):
+             __builtin_mul_overflow(x,y,&z))return m.failed("numeric result out of range");
+#else
   int64_t z=op=='+'?int64_t(x)+y:op=='-'?int64_t(x)-y:int64_t(x)*y;
   if(z<INT32_MIN||z>INT32_MAX)return m.failed("numeric result out of range");
+#endif
   return intVal((int32_t)z);
  }
  double x=a.number(),y=b.number(),z=0;bool f=a.t==FLOAT||b.t==FLOAT;

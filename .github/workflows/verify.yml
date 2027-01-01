@@ -89,6 +89,16 @@ jobs:
         run: |
           set -o pipefail
           python3 tools/build.py --profile ${{ matrix.profile }} --toolchain "$RUNNER_TEMP/uno-toolchain" --output "$RUNNER_TEMP/firmware" 2>&1 | tee compact-build.log
+      - name: Compare Cortex-M4 arithmetic code generation
+        if: matrix.profile == 'combined'
+        run: |
+          compiler=$(find "$RUNNER_TEMP/uno-toolchain" -name arm-none-eabi-g++ -print -quit)
+          prefix="${compiler%g++}"
+          "$compiler" -std=c++11 -Os -mcpu=cortex-m4 -mthumb -c tests/arm_arithmetic.cpp -o arithmetic.o
+          "${prefix}nm" -S -t d arithmetic.o
+          "${prefix}objdump" -d arithmetic.o
+          elf=$(find "$RUNNER_TEMP/firmware" -name '*.elf' -print -quit)
+          "${prefix}nm" -C -S -t d "$elf" | grep 'UnoVM::Parser::calc' || true
       - name: Enforce firmware size budget
         run: |
           python3 - <<'PYCODE'

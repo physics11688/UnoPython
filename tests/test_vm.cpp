@@ -220,6 +220,10 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  test("print((-2147483647-1)%-1, 7//-3, 7%-3, -7//3, -7%3)","0 -3 -2 -3 2\n");
  error("(-2147483647-1)//-1","out of range");
  error("2147483647+1","out of range");
+ error("(-2147483647-1)-1","out of range");
+ error("(-2147483647-1)*-1","out of range");
+ error("46341*46341","out of range");
+ test("print(-32768*65536,46340*46340,2147483646+1)","-2147483648 2147395600 2147483647\n");
  error("50000*50000","out of range");
  error("2147483648","literal out of range");
  test("print(1<=2<3, 3>=2>1, 1!=2, 2==2, 2**3**2, 4.5/2)","True True True True 512 2.25\n");
