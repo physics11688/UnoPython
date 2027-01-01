@@ -46,6 +46,16 @@ def patch_core(core):
     replace_checked(core / "libraries/Wire/Wire.h",
                     "#define I2C_BUFFER_LENGTH      255",
                     "#define I2C_BUFFER_LENGTH      32")
+    # These global objects have constructors, so LTO keeps them even when
+    # no operation references them. Only omit them in our own compact builds.
+    # Keep Wire (primary I2C), the modem transport and official radio intact.
+    replace_checked(core / "libraries/Wire/Wire.cpp",
+                    "TwoWire Wire1(WIRE1_SCL_PIN, WIRE1_SDA_PIN);",
+                    "#ifndef UNOPYTHON_PRIMARY_WIRE_ONLY\n"
+                    "TwoWire Wire1(WIRE1_SCL_PIN,WIRE1_SDA_PIN);\n#endif")
+    replace_checked(core / "libraries/WiFiS3/src/WiFi.cpp",
+                    "CWifi WiFi;",
+                    "#ifndef UNOPYTHON_MODEM_ONLY\nCWifi  WiFi;\n#endif")
     # FifoBuffer reserves a slot to distinguish full vs empty. 513 retains 512 bytes.
     # UnoPython limits individual network operations to 512 bytes.
     replace_checked(core / "libraries/WiFiS3/src/WiFiUdp.h",
@@ -66,6 +76,7 @@ def main():
     parser.add_argument("--no-lto", action="store_true", help="use normal compiler linking")
     parser.add_argument("--official-radio", action="store_true", help="use the larger WiFiS3 and ArduinoBLE libraries for Wi-Fi and BLE")
     parser.add_argument("--direct-radio", action="store_true", help=argparse.SUPPRESS)  # now the default
+    parser.add_argument("--omit-unused-globals", action="store_true", help="embedding sketch does not reference Wire1 or the global WiFi wrapper")
     parser.add_argument("--full-math", action="store_true", help="use standard double-precision decimal/math functions")
     parser.add_argument("--native-backtrace", action="store_true", help="retain Arduino native HardFault diagnostics")
     parser.add_argument("--port", help="upload to this port: COM5, /dev/cu.usbmodem..., /dev/ttyACM0, or auto")
@@ -124,6 +135,10 @@ def main():
     flags = []
     if small_radio:
         flags += ["-DUNOPYTHON_DIRECT_WIFI=1", "-DUNOPYTHON_DIRECT_BLE=1"]
+    if args.omit_unused_globals or sketch == (ROOT / "UnoPython").resolve():
+        flags.append("-DUNOPYTHON_PRIMARY_WIRE_ONLY=1")
+        if small_radio:
+            flags.append("-DUNOPYTHON_MODEM_ONLY=1")
     if not args.native_backtrace:
         flags.extend(["-g0", "-UBACKTRACE_SUPPORT"])
     if not args.full_math:
