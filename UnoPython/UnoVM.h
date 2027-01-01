@@ -278,14 +278,26 @@ private:
   // Hints only: slot indices survive string compaction. Always recheck names.
   uint8_t globalHint[8]={};
   Val* findSlot(Val*,int,const char*);
+#if UNOPYTHON_TINY_RAM
+  Frame* activeFrame=nullptr;
+  Frame& localFrame(){return *activeFrame;}
+#else
   Frame frames[3];
+  Frame& localFrame(){return frames[frameCount-1];}
+#endif
   Line* lines=nullptr; Text source={}; int lineCount=0;
   const char* lineText(int i) const{return source.at(lines[i].offset());}
   Func funcs[FUNCS]; uint32_t runGeneration=0;
   struct ClassDef {uint16_t name; uint8_t base;};
   ClassDef classes[3];
   uint8_t globalCount,frameCount,funcCount,classCount=0;
-  char strings[2048]; uint16_t used,stringPeak=0;
+#if UNOPYTHON_TINY_RAM
+  static_assert(UNOPYTHON_SHARED_POOLS && BYTE_ARENA<=1344,"tiny RAM requires shared storage");
+  char strings[1344];
+#else
+  char strings[2048];
+#endif
+  uint16_t used,stringPeak=0;
   uint16_t stringCache[16]; void clearStringCache();
   enum ErrKind:uint8_t {E_RUNTIME,E_VALUE,E_TYPE,E_INDEX,E_KEY,E_NAME,E_ZERO,E_OVERFLOW,E_IO,E_INTERRUPT,E_ANY};
   const char* err; int errLine,currentLine; uint8_t exprDepth,blockDepth;ErrKind errKind=E_RUNTIME;
@@ -318,8 +330,8 @@ private:
     if(blockDepth!=1 || frameCount)return;
     size_t capacity=sizeof(strings);
 #if UNOPYTHON_SHARED_POOLS
-    // A full byte pool leaves 896 bytes for strings. Waiting for the
-    // normal 1536-byte threshold would never reclaim temporary strings.
+    // A full byte pool leaves only part of the space for strings. The
+    // normal threshold might never reclaim temporary strings.
     capacity-=byteHigh;
 #endif
     if(used>capacity*3/4)compactStrings(root);

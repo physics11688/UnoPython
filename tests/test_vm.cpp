@@ -1,6 +1,12 @@
 #include <sys/mman.h>
 #include "mock_io.h"
 int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const char* expected,bool interactive=false){char b[UnoVM::SOURCE];strcpy(b,code);io.out.clear();if(!vm.execute(b,interactive)){std::cerr<<"Unexpected error line "<<vm.errorLine()<<": "<<vm.error()<<"\n"<<code;abort();}assert(!strcmp(b,code));if(io.out!=expected){std::cerr<<"Expected: "<<expected<<"Actual: "<<io.out;abort();}count++;};auto error=[&](const char* code,const char* expected){char b[UnoVM::SOURCE];strcpy(b,code);if(vm.execute(b)||!strstr(vm.error(),expected)){std::cerr<<"Expected error "<<expected<<" got "<<(vm.error()?vm.error():"none")<<"\n"<<code;abort();}assert(!strcmp(b,code));count++;};
+ // Nested locals and reference-counted return values survive frame teardown.
+ vm.reset();
+ test("def walk(n):\n    x=[n]\n    if n>0:\n        y=walk(n-1)\n        x.append(y[0])\n    return x\nprint(walk(2))","[2, 1]\n");
+ error("def deep(n):\n    return deep(n+1)\ndeep(0)","function call depth limit");
+ test("def again(x):\n    return [x+i for i in range(2)]\nprint(again(3))","[3, 4]\n");
+ vm.reset();
  // Colliding lookup hints, reused temporary slots, shadowing and reset.
  vm.reset();
  test("sensor1=11\nsensor9=19\na=1\nb=2\nc=3\nd=4\ne=5\nf=6\ng=7\nh=8\nfor k in range(20):\n    sensor1+=1\n    sensor9-=1\nprint(sensor1,sensor9)","31 -1\n");
@@ -319,12 +325,23 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  error(fill.c_str(),"shared string/bytes pool full");
  test("print(a[511],b[0],c[127])","250 5 255\n");
  vm.reset();
+#if UNOPYTHON_TINY_RAM
+ // Keep the same two-sided exhaustion check with the smaller shared limit.
+ fill.clear();
+ for(int i=0;i<8;i++)fill+="txt"+std::to_string(i)+"='"+std::string(72,'A'+i)+"'\n";
+#endif
  test(fill.c_str(),"");
  test("from machine import SPI\ns=SPI(0)\na=s.read(512,5)","");
  error("b=s.read(512,6)","bytes pool full");
+#if UNOPYTHON_TINY_RAM
+ test("print(txt0[71],txt7[0],a[511])","A H 250\n");
+ test("a=None","");
+ test("print(txt7[71])","H\n");
+#else
  test("print(txt0[139],txt7[0],a[511])","A H 250\n");
  test("a=None","");
  test("print(txt7[139])","H\n");
+#endif
  assert(vm.memoryUsage().bytes==0);
  vm.reset();
  test("print('日本語',b'OK')","日本語 b'OK'\n");

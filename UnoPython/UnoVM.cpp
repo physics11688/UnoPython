@@ -9,7 +9,13 @@
 #include <ctype.h>
 
 UnoVM::Val UnoVM::val(Type t,double n){Val v={};v.t=t;v.setNumber(n);return v;}
-void UnoVM::reset(){if(bleActive){io.bleEnd();bleActive=false;}clearIRQ();stopOutputs();closeAll();for(auto& g:globals)g=val();for(auto& f:frames){for(auto& g:f.vars)g=val();f.count=0;}globalCount=frameCount=funcCount=classCount=0;clearCollections();byteHigh=bytePeak=0;used=stringPeak=1;strings[0]=0;clearStringCache();err=nullptr;errLine=0;stationActive=true;apActive=false;webId=0;routeCount=0;webRunning=false;}
+void UnoVM::reset(){if(bleActive){io.bleEnd();bleActive=false;}clearIRQ();stopOutputs();closeAll();for(auto& g:globals)g=val();
+#if UNOPYTHON_TINY_RAM
+ activeFrame=nullptr;
+#else
+ for(auto& f:frames){for(auto& g:f.vars)g=val();f.count=0;}
+#endif
+globalCount=frameCount=funcCount=classCount=0;clearCollections();byteHigh=bytePeak=0;used=stringPeak=1;strings[0]=0;clearStringCache();err=nullptr;errLine=0;stationActive=true;apActive=false;webId=0;routeCount=0;webRunning=false;}
 // Occupied arena space includes reclaimable gaps, not the entire board RAM.
 void UnoVM::reportMemory(){
  auto row=[&](const char* label,unsigned used,unsigned cap,unsigned peak){
@@ -90,7 +96,7 @@ UnoVM::Val* UnoVM::findSlot(Val* vars,int count,const char* name){
 bool UnoVM::get(const char* n,Val& v){
   Val* slot=nullptr;
   if(frameCount){
-    Frame& f=frames[frameCount-1];
+    Frame& f=localFrame();
     slot=findSlot(f.vars,f.count,n);
   }
   if(!slot)slot=findSlot(globals,globalCount,n);
@@ -101,8 +107,8 @@ bool UnoVM::get(const char* n,Val& v){
 // Variable arrays never move during a script run. A loop can reuse its slot
 // across iterations, including string compaction and nested function calls.
 UnoVM::Val* UnoVM::variableSlot(const char* n){
-  Val* a=frameCount?frames[frameCount-1].vars:globals;
-  uint8_t& count=frameCount?frames[frameCount-1].count:globalCount;
+  Val* a=frameCount?localFrame().vars:globals;
+  uint8_t& count=frameCount?localFrame().count:globalCount;
   if(Val* slot=findSlot(a,count,n))return slot;
   if(count>=(frameCount?8:GLOBALS)){fail("variable table full");return nullptr;}
   Val name=str(n);if(err)return nullptr;a[count].slotName=name.s[0];return a+count++;
@@ -424,7 +430,29 @@ __attribute__((noinline)) bool UnoVM::execute(const char* text,bool interactive)
 }
 __attribute__((noinline)) bool UnoVM::execute(const Text& text,Line* table,int entries,size_t limit,bool interactive){lines=table;source=text;size_t total=0;for(int i=0;i<text.count;i++)total+=Text::length(text.parts[i]);lineCount=0;io.beginRun();clearIRQ();webId=0;routeCount=0;funcCount=classCount=0;compactStrings();stringPeak=used;bytePeak=byteHigh;cellPeak=cellCount;if(++runGeneration==0)++runGeneration;webRunning=false;err=nullptr;errLine=0;currentLine=0;exprDepth=blockDepth=0;frameCount=funcCount=0;if(total>=limit)return fail("source too large");if(!prepare(entries)||!lineCount){lines=nullptr;lineCount=0;return !err;}Result r=run(0,lineCount,0,interactive);if(!err&&r.flow!=NORMAL)fail("break/continue/return outside appropriate block");clearIRQ();if(err&&errKind==E_INTERRUPT)stopOutputs();webId=0;routeCount=0;collect();lines=nullptr;lineCount=0;return !err;}
 UnoVM::Result UnoVM::run(int first,int last,int indent,bool interactive){if(++blockDepth>12){--blockDepth;return failure("block nesting limit");}if(io.stackLow()){--blockDepth;return failure("not enough memory for this nesting");}Result r={NORMAL,val()};for(int i=first;i<last&&!err;){currentLine=i;if(io.interrupted()){fail("KeyboardInterrupt");break;}dispatchIRQ();if(err)break;if(lines[i].indent()!=indent){fail("unexpected indentation");break;}r=statement(i,last,indent,interactive);if(r.flow!=NORMAL)break;maybeCompactStrings();}--blockDepth;if(err)r.flow=FAILED;return r;}
-UnoVM::Val UnoVM::functionCall(int index,Val* a,int n){if(index>=funcCount)return failed("function is only valid in its source run");Func& f=funcs[index];if(f.owner&&(n<1||!instanceOf(a[0],f.owner-1)))return failed("method requires an instance of its class");if(n!=f.argc)return failed("wrong number of function arguments");if(frameCount>=3)return failed("function call depth limit");int saved=currentLine;Frame& frame=frames[frameCount++];frame.count=0;for(int i=0;i<n;i++)set(strings+f.args[i],a[i]);Result r=run(f.first,f.end,lines[f.first].indent(),false);for(auto& g:frame.vars)g=val();frame.count=0;frameCount--;currentLine=saved;if(r.flow==BREAK||r.flow==CONTINUE)fail("loop control outside loop");return r.flow==RETURN?r.value:val();}
+UnoVM::Val UnoVM::functionCall(int index,Val* a,int n){if(index>=funcCount)return failed("function is only valid in its source run");Func& f=funcs[index];if(f.owner&&(n<1||!instanceOf(a[0],f.owner-1)))return failed("method requires an instance of its class");if(n!=f.argc)return failed("wrong number of function arguments");if(frameCount>=3)return failed("function call depth limit");
+ int saved=currentLine;
+#if UNOPYTHON_TINY_RAM
+ // Reserve space only while a user function is running. Keep the caller
+ // reachable through this invocation, including for nested callbacks.
+ if(io.stackLow())return failed("not enough memory for this nesting");
+ Frame local{};
+ Frame* caller=activeFrame;
+ activeFrame=&local;
+ ++frameCount;
+#else
+ Frame& frame=frames[frameCount++];frame.count=0;
+#endif
+ for(int i=0;i<n;i++)set(strings+f.args[i],a[i]);
+ Result r=run(f.first,f.end,lines[f.first].indent(),false);
+#if UNOPYTHON_TINY_RAM
+ activeFrame=caller;
+#else
+ for(auto& g:frame.vars)g=val();
+ frame.count=0;
+#endif
+ --frameCount;currentLine=saved;
+ if(r.flow==BREAK||r.flow==CONTINUE)fail("loop control outside loop");return r.flow==RETURN?r.value:val();}
 static char assignment(const char*& p){
  if(*p=='='&&p[1]!='='){++p;return '=';}
  if(*p&&p[1]=='='&&strchr("+-*/%",*p)){char op=*p;p+=2;return op;}
