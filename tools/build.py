@@ -226,6 +226,7 @@ def main():
                         help="retain alternate SPI, I2C, target-mode, CAN and RTC IRQ support")
     parser.add_argument("--keep-native-usb", action="store_true",
                         help="retain the unused SerialUSB object in addition to the stock UART bridge")
+    parser.add_argument("--low-ram", action="store_true", help="share 2048 bytes between strings and byte buffers")
     parser.add_argument("--thumb-math", action="store_true", help="experimental Cortex-M4 checked integer assembly")
     parser.add_argument("--full-math", action="store_true", help="use standard double-precision decimal/math functions")
     parser.add_argument("--native-backtrace", action="store_true", help="retain Arduino native HardFault diagnostics")
@@ -283,6 +284,8 @@ def main():
     patch_core(core)
 
     flags = ["-DUNOPYTHON_THUMB_MATH=1"] if args.thumb_math else []
+    if args.low_ram:
+        flags.append("-DUNOPYTHON_SHARED_POOLS=1")
     if small_radio:
         flags += ["-DUNOPYTHON_DIRECT_WIFI=1", "-DUNOPYTHON_DIRECT_BLE=1"]
     if args.omit_unused_globals or sketch == (ROOT / "UnoPython").resolve():

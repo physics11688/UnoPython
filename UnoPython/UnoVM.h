@@ -126,18 +126,38 @@ private:
   static constexpr int MAX_PACKET=512, BYTE_SLOTS=6, NET_SLOTS=UNO_WIFI?4:1;
   // One bounded arena, shared by all bytes objects. No heap allocations.
   static constexpr size_t BYTE_ARENA=1152;
-  struct ByteBlock {uint16_t refs=0,len=0,port=0;uint8_t ip[4]={};uint16_t offset=0;bool literal=false;};
+  struct ByteBlock {uint16_t refs=0,len=0,port=0;uint8_t ip[4]={};uint16_t offset:15,literal:1; ByteBlock():offset(0),literal(0){}};
+  // The low-RAM profile grows strings upward and byte blocks downward.
+  // Offset is the distance from the high end to the first data byte.
+  // Never derive that address from len: a short read can shrink len.
+#if UNOPYTHON_SHARED_POOLS
+  uint8_t* byteAddress(uint16_t offset){return reinterpret_cast<uint8_t*>(strings+sizeof(strings)-offset);}
+  size_t byteRoom() const {
+    size_t gap=sizeof(strings)-used-byteHigh;
+    return gap<BYTE_ARENA-byteHigh ? gap : BYTE_ARENA-byteHigh;
+  }
+#else
   uint8_t byteArena[BYTE_ARENA];
+  uint8_t* byteAddress(uint16_t offset){return byteArena+offset;}
+  size_t byteRoom() const {return BYTE_ARENA-byteHigh;}
+#endif
+  static uint16_t blockOffset(uint16_t high,uint16_t len){
+#if UNOPYTHON_SHARED_POOLS
+    return high+len;
+#else
+    (void)len;return high;
+#endif
+  }
 public:
   // The host can borrow this buffer ONLY between reset() and the next
   // execution, with no live VM values. Never use it for the program itself.
   template<size_t Required> char* idleScratch(){
     static_assert(Required<=BYTE_ARENA,"idle buffer too small");
-    return reinterpret_cast<char*>(byteArena);
+    return reinterpret_cast<char*>(byteAddress(blockOffset(0,BYTE_ARENA)));
   }
 private:
   uint16_t byteHigh=0,bytePeak=0;
-  uint8_t* byteData(const ByteBlock& b){return byteArena+b.offset;}
+  uint8_t* byteData(const ByteBlock& b){return byteAddress(b.offset);}
   void compactBytes();
   struct Collection {uint32_t generation=0;uint16_t refs=0;uint8_t type=0,head=254,len=0,tail=254,owner=0;};
   static_assert(STRIP<32,"type sets are 32-bit masks");
@@ -194,7 +214,10 @@ private:
   };
   static_assert(sizeof(double)==8 && sizeof(void*)<=8 && sizeof(Val)==12,"compact value layout");
   enum NetMode:uint8_t {FREE,TCP_NEW,TCP_BOUND,TCP_STREAM,TCP_LISTEN,UDP_NEW,UDP_BOUND,HTTP_STREAM};
-  struct NetState {uint32_t generation=0,timeout=5000,remaining=0,chunk=0;uint16_t port=0,status=0;uint8_t mode=FREE;bool sized=false,chunked=false,done=false,chunkCRLF=false,rxFault=false;uint8_t rxPos=0,rxEnd=0,rx[64];};
+  struct NetState {uint32_t generation=0,timeout=5000,remaining=0,chunk=0;uint16_t port=0,status=0;uint8_t mode=FREE;bool sized:1,chunked:1,done:1,chunkCRLF:1,rxFault:1;
+    uint8_t rxPos=0,rxEnd=0,rx[64]={};
+    NetState():sized(false),chunked(false),done(false),chunkCRLF(false),rxFault(false){}
+  };
   ByteBlock bytePool[BYTE_SLOTS];
   static constexpr int COL_SLOTS=12,CELL_SLOTS=64;
   enum :uint8_t {CELL_END=254,CELL_FREE=255};
@@ -243,7 +266,8 @@ private:
     void setBlock(int line){bits=(bits&0x7fffffu)|(uint32_t(line)<<23);}
   };
   static_assert(LONG_SOURCE<=int(Text::RAM) && LONG_LINES<512 && MAXLINE<=256,"packed line range");
-  struct Func { uint16_t name,args[4]; uint8_t argc,owner; uint16_t first,end; };
+  // At most 500 lines, four arguments and three classes (owner 0 = global).
+  struct Func { uint16_t name,args[4]; uint16_t first:9,argc:3,owner:2; uint16_t end; };
   enum Flow {NORMAL,BREAK,CONTINUE,RETURN,FAILED};
   struct Result { Flow flow; Val value; };
   struct Frame {Val vars[8]; uint8_t count;};

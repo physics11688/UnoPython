@@ -18,18 +18,18 @@ void UnoVM::compactBytes(){
   int i=n++;while(i&&live[i-1]->offset>b.offset){live[i]=live[i-1];--i;}live[i]=&b;
  }
  uint16_t dest=0;
- for(int i=0;i<n;i++){ByteBlock& b=*live[i];uint8_t* p=byteArena+dest;
-  if(b.len&&b.offset!=dest)memmove(p,byteData(b),b.len);
-  b.offset=dest;dest+=b.len;
+ for(int i=0;i<n;i++){ByteBlock& b=*live[i];uint16_t offset=blockOffset(dest,b.len);
+  if(b.len&&b.offset!=offset)memmove(byteAddress(offset),byteData(b),b.len);
+  b.offset=offset;dest+=b.len;
  }
  byteHigh=dest;
 }
 UnoVM::Val UnoVM::bytesBuffer(size_t need){
  if(need>MAX_PACKET)return failed("bytes limit 512");
  for(int attempt=0;attempt<2;attempt++){
-  if(need<=BYTE_ARENA-byteHigh){
+  if(need<=byteRoom()){
    for(auto& b:bytePool)if(!b.refs){
-    b.offset=byteHigh;byteHigh+=(uint16_t)need;if(byteHigh>bytePeak)bytePeak=byteHigh;
+    b.offset=blockOffset(byteHigh,(uint16_t)need);byteHigh+=(uint16_t)need;if(byteHigh>bytePeak)bytePeak=byteHigh;
     b.refs=1;b.len=0;b.port=0;b.literal=false;Val v;v.t=BYTES;v.setBytes(&b);return v;
    }
   }

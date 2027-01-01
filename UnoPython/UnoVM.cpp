@@ -17,7 +17,10 @@ void UnoVM::reportMemory(){
  };
  io.text("VM pools (last run; not total RAM)\n");
  row("Strings B: ",used,sizeof(strings),stringPeak);
- row("Bytes arena B: ",byteHigh,sizeof(byteArena),bytePeak);
+ row("Bytes arena B: ",byteHigh,BYTE_ARENA,bytePeak);
+#if UNOPYTHON_SHARED_POOLS
+ io.text("Shared space left B: ");io.number(sizeof(strings)-used-byteHigh,false);io.text("\n");
+#endif
  row("Collection cells: ",cellCount,CELL_SLOTS,cellPeak);
  uint32_t gap=io.minStackGap();
  if(gap!=UINT32_MAX){io.text("Minimum sampled stack/heap gap B: ");io.number(gap,false);io.text("\n");}
@@ -44,7 +47,12 @@ UnoVM::Val UnoVM::str(const char* s){
  uint16_t& cached=stringCache[hash&15];
  if(cached<used&&!strcmp(s,strings+cached)){v.s[0]=cached;return v;}
  for(uint16_t i=0;i<used;i+=strlen(strings+i)+1)if(*s==strings[i]&&!strcmp(s,strings+i)){cached=v.s[0]=i;return v;}
- ++n;if(n>sizeof(strings)-used)return failed("string pool full; use :reset");
+ ++n;
+#if UNOPYTHON_SHARED_POOLS
+ if(n>sizeof(strings)-used-byteHigh)return failed("shared string/bytes pool full; use :reset");
+#else
+ if(n>sizeof(strings)-used)return failed("string pool full; use :reset");
+#endif
  cached=v.s[0]=used;memcpy(strings+used,s,n);used+=n;if(used>stringPeak)stringPeak=used;return v;
 }
 void UnoVM::show(Val v,bool repr,int depth){switch(v.t){case LIST:case DICT:showCollection(v,depth);break;case INSTANCE:io.text("<instance>");break;case CLASS:io.text("<class>");break;case BLEOBJ:io.text("<BLE>");break;case BOUND_METHOD:io.text("<bound method>");break;case NONE:io.text("None");break;case BOOL:io.text(v.number()?"True":"False");break;case INT:case FLOAT:io.number(v.number(),v.t==FLOAT);break;case STR:if(repr)io.text("'");io.text(cstr(v));if(repr)io.text("'");break;case PIN:io.text(v.aux==1?"ADC(":v.aux==2?"PWM(":v.aux==3?"DAC(":"Pin(");io.number(v.number(),false);io.text(")");break;case SERVO:io.text("<Servo>");break;case STRIP:io.text("<NeoPixel>");break;case WLAN:io.text("<WLAN>");break;case SOCK:io.text("<socket>");break;case RESPONSE:io.text("<HTTP response>");break;case BYTES:{io.text("b'");for(unsigned i=0;i<v.bytes()->len;i++){unsigned c=byteData(*v.bytes())[i];char b[5];if(c>=32&&c<127&&c!='\\'&&c!='\''){b[0]=(char)c;b[1]=0;}else snprintf(b,sizeof b,"\\x%02x",c);io.text(b);}io.text("'");break;}case ADDR:case ACCEPTED:case DGRAM:io.text("(");show(index(v,0),true);io.text(", ");show(index(v,1),true);io.text(")");break;case IPTUP:io.text("(");for(int i=0;i<4;i++){if(i)io.text(", ");io.text("'");io.text(strings+v.s[i]);io.text("'");}io.text(")");break;default:io.text("<builtin>");}}

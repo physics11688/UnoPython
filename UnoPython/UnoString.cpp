@@ -11,6 +11,10 @@
 // any as-yet unprocessed old offset. No second string arena is required.
 void UnoVM::compactStrings(Val* root){
   collect();
+#if UNOPYTHON_SHARED_POOLS
+  // Only relocate at a safe point, never from str() with live raw pointers.
+  compactBytes();
+#endif
   uint8_t live[(sizeof(strings)+7)/8]={};
   auto mark=[&](uint16_t off){live[off/8]|=(uint8_t)(1u<<(off%8));};
   auto markVal=[&](const Val& v){

@@ -310,6 +310,23 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  test("from machine import SPI\ns=SPI(0)\na=s.read(512,5)\nb=s.transfer(a)\nprint(len(b),b[511])","512 5\n");
  error("c=s.read(129)","bytes pool full");
  test("c=s.read(128)\nprint(len(c),c[127])","128 255\n");
+#if UNOPYTHON_SHARED_POOLS
+ // Fill from either end. Rejected allocations must not corrupt live data.
+ std::string fill;
+ for(int i=0;i<8;i++)fill+="txt"+std::to_string(i)+"='"+std::string(140,'A'+i)+"'\n";
+ error(fill.c_str(),"shared string/bytes pool full");
+ test("print(a[511],b[0],c[127])","250 5 255\n");
+ vm.reset();
+ test(fill.c_str(),"");
+ test("from machine import SPI\ns=SPI(0)\na=s.read(512,5)","");
+ error("b=s.read(512,6)","bytes pool full");
+ test("print(txt0[139],txt7[0],a[511])","A H 250\n");
+ test("a=None","");
+ test("print(txt7[139])","H\n");
+ assert(vm.memoryUsage().bytes==0);
+ vm.reset();
+ test("print('日本語',b'OK')","日本語 b'OK'\n");
+#endif
 
  vm.reset();
  test("print(int('2147483647'),int('-2147483648'),float('1.25e2'),0.000125,1e-3)","2147483647 -2147483648 125.0 0.000125 0.001\n");
