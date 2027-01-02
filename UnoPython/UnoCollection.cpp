@@ -3,8 +3,15 @@
 
 // Shared bounded cell arena. External Val references (including parser temporaries)
 // are roots; subtract internal edges to find unreachable cycles without recursion.
-void UnoVM::clearCollections(){for(auto& c:cells){c=val();c.nextCell=CELL_FREE;}for(auto& c:collections)c=Collection();freeHint=0;cellCount=cellPeak=0;}
+void UnoVM::clearCollections(){
+#if !UNOPYTHON_DEMAND
+ for(auto& c:cells){c=val();c.nextCell=CELL_FREE;}
+#endif
+ for(auto& c:collections)c=Collection();freeHint=0;cellCount=cellPeak=0;}
 void UnoVM::collect(){
+#if UNOPYTHON_DEMAND
+ if(!cells)return;
+#endif
  uint16_t incoming[COL_SLOTS]={};bool live[COL_SLOTS]={};
  for(int i=0;i<CELL_SLOTS;i++)if(cells[i].nextCell!=CELL_FREE){Val& v=cells[i];if(collectionRef(v.t))++incoming[v.col()-collections];}
  for(int i=0;i<COL_SLOTS;i++)live[i]=collections[i].type&&collections[i].refs>incoming[i];
@@ -12,7 +19,14 @@ void UnoVM::collect(){
  for(int i=0;i<COL_SLOTS;i++)if(collections[i].type&&!live[i]){for(int j=collections[i].head;j!=CELL_END;){int next=cells[j].nextCell;freeCell(j);j=next;}}
  for(int i=0;i<COL_SLOTS;i++)if(!live[i])collections[i]=Collection();
 }
-UnoVM::Val UnoVM::newCollection(Type t){for(int attempt=0;attempt<2;attempt++){for(auto& c:collections)if(!c.type){c.type=t;c.refs=1;Val v;v.t=t;v.setCol(&c);return v;}if(!attempt)collect();}return failed("collection pool full (12 live containers)");}
+UnoVM::Val UnoVM::newCollection(Type t){
+#if UNOPYTHON_DEMAND
+ if(!cells){
+  if(!ensureTable(cells,CELL_SLOTS))return val();
+  for(int i=0;i<CELL_SLOTS;i++)cells[i].nextCell=CELL_FREE;
+ }
+#endif
+ for(int attempt=0;attempt<2;attempt++){for(auto& c:collections)if(!c.type){c.type=t;c.refs=1;Val v;v.t=t;v.setCol(&c);return v;}if(!attempt)collect();}return failed("collection pool full (12 live containers)");}
 int UnoVM::itemCell(const Val& v,int i){int n=v.col()->len;if(i<0)i+=n;if(i<0||i>=n)return -1;if(v.t==LIST&&i==n-1)return v.col()->tail;int j=v.col()->head;while(i--){j=cells[j].nextCell;if(v.t==DICT)j=cells[j].nextCell;}return j;}
 bool UnoVM::keyOK(const Val& v){return numeric(v)||v.t==STR||v.t==NONE||v.t==BYTES;}
 // All strings are interned by str(). Compaction remaps live references

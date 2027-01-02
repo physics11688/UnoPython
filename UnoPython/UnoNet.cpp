@@ -52,11 +52,23 @@ UnoVM::Val UnoVM::peerAddress(const uint8_t* ip,uint16_t port){char b[16];snprin
 int UnoVM::length(const Val& v){switch(v.t){case LIST:case DICT:return v.col()->len;case STR:return strlen(cstr(v));case BYTES:return v.bytes()->len;case STRIP:return v.bytes()->len/3;case IPTUP:return 4;case ADDR:case ACCEPTED:case DGRAM:return 2;default:return -1;}}
 UnoVM::Val UnoVM::index(Val v,int i){int n=length(v);if(i<0)i+=n;if(i<0||i>=n)return failed("index out of range or not indexable");if(v.t==BYTES)return intVal(byteData(*v.bytes())[i]);if(v.t==STR){char b[2]={cstr(v)[i],0};return str(b);}if(v.t==ADDR&&i==1)return intVal(v.s[1]);if(v.t==ADDR||v.t==IPTUP){Val r=val(STR);r.s[0]=v.s[i];return r;}if(v.t==ACCEPTED){if(!i){Val r=val(SOCK);r.setTag(v.tag());return r;}Val r=val(ADDR);r.s[0]=v.s[0];r.s[1]=v.s[1];return r;}if(v.t==DGRAM){if(!i){v.t=BYTES;return v;}return peerAddress(v.bytes()->ip,v.bytes()->port);}return val();}
 bool UnoVM::payload(const Val& v,const uint8_t*& p,size_t& n){if(v.t==BYTES){p=byteData(*v.bytes());n=v.bytes()->len;return true;}if(v.t==STR){p=(const uint8_t*)cstr(v);n=strlen(cstr(v));return true;}return fail("expected bytes or str");}
-int UnoVM::allocNet(NetMode mode){for(int i=0;i<NET_SLOTS;i++)if(nets[i].mode==FREE){nets[i]=NetState();if(++nextHandle==0)++nextHandle;nets[i].generation=nextHandle;nets[i].mode=mode;return i;}fail("socket table full (4 sockets)");return -1;}
+int UnoVM::allocNet(NetMode mode){
+#if UNOPYTHON_DEMAND
+ if(!ensureTable(nets,NET_SLOTS))return -1;
+#endif
+ for(int i=0;i<NET_SLOTS;i++)if(nets[i].mode==FREE){nets[i]=NetState();if(++nextHandle==0)++nextHandle;nets[i].generation=nextHandle;nets[i].mode=mode;return i;}fail("socket table full (4 sockets)");return -1;}
 uint32_t UnoVM::handle(int i){return nets[i].generation;}
-int UnoVM::netSlot(uint32_t h){for(int i=0;i<NET_SLOTS;i++)if(nets[i].mode!=FREE&&nets[i].generation==h)return i;fail("socket is closed");return -1;}
+int UnoVM::netSlot(uint32_t h){
+#if UNOPYTHON_DEMAND
+ if(!nets){fail("socket is closed");return -1;}
+#endif
+ for(int i=0;i<NET_SLOTS;i++)if(nets[i].mode!=FREE&&nets[i].generation==h)return i;fail("socket is closed");return -1;}
 void UnoVM::closeNet(int i){if(nets[i].mode!=FREE){io.netClose(i);nets[i].mode=FREE;}}
-void UnoVM::closeAll(){for(int i=0;i<NET_SLOTS;i++)closeNet(i);}
+void UnoVM::closeAll(){
+#if UNOPYTHON_DEMAND
+ if(!nets)return;
+#endif
+ for(int i=0;i<NET_SLOTS;i++)closeNet(i);}
 int UnoVM::readNetRaw(int k,uint8_t* p,size_t n){if(!n)return 0;uint32_t start=io.ticks();while(true){if(io.interrupted()){fail("KeyboardInterrupt");return -1;}int r=io.netRead(k,p,n);if(r>=0&&size_t(r)<=n)return r;if(r!=-2){fail("socket read failed");return -1;}if((uint32_t)(io.ticks()-start)>=nets[k].timeout){fail("socket timeout");return -1;}io.pause(1);}}
 // A header refill may also read body bytes. Keep the remainder on this socket,
 // not in a VM-global buffer, so multiple in-flight HTTP responses cannot mix.

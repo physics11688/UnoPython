@@ -227,6 +227,7 @@ def main():
     parser.add_argument("--keep-native-usb", action="store_true",
                         help="retain the unused SerialUSB object in addition to the stock UART bridge")
     pools = parser.add_mutually_exclusive_group()
+    pools.add_argument("--on-demand", action="store_true", help="tiny RAM plus four bounded VM tables allocated on first use")
     pools.add_argument("--tiny-ram", action="store_true", help="share 1344 bytes and allocate function locals only during calls")
     pools.add_argument("--low-ram", action="store_true", help="share 2048 bytes between strings and byte buffers")
     parser.add_argument("--thumb-math", action="store_true", help="experimental Cortex-M4 checked integer assembly")
@@ -286,9 +287,11 @@ def main():
     patch_core(core)
 
     flags = ["-DUNOPYTHON_THUMB_MATH=1"] if args.thumb_math else []
-    if args.tiny_ram:
+    if args.on_demand:
+        flags.append("-DUNOPYTHON_DEMAND=1")
+    if args.tiny_ram or args.on_demand:
         flags.append("-DUNOPYTHON_TINY_RAM=1")
-    if args.low_ram or args.tiny_ram:
+    if args.low_ram or args.tiny_ram or args.on_demand:
         flags.append("-DUNOPYTHON_SHARED_POOLS=1")
     if small_radio:
         flags += ["-DUNOPYTHON_DIRECT_WIFI=1", "-DUNOPYTHON_DIRECT_BLE=1"]

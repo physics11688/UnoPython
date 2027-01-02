@@ -9,7 +9,24 @@
 #include <ctype.h>
 
 UnoVM::Val UnoVM::val(Type t,double n){Val v={};v.t=t;v.setNumber(n);return v;}
-void UnoVM::reset(){if(bleActive){io.bleEnd();bleActive=false;}clearIRQ();stopOutputs();closeAll();for(auto& g:globals)g=val();
+#if UNOPYTHON_DEMAND
+size_t UnoVM::tableBytes() const {
+ return (cells?sizeof(Val)*CELL_SLOTS:0)+(globals?sizeof(Val)*GLOBALS:0)
+       +(nets?sizeof(NetState)*NET_SLOTS:0)+(funcs?sizeof(Func)*FUNCS:0);
+}
+void UnoVM::releaseTables(){
+ delete[] globals;globals=nullptr;
+ delete[] cells;cells=nullptr;
+ delete[] nets;nets=nullptr;
+ delete[] funcs;funcs=nullptr;
+}
+#endif
+void UnoVM::reset(){if(bleActive){io.bleEnd();bleActive=false;}clearIRQ();stopOutputs();closeAll();
+#if UNOPYTHON_DEMAND
+ releaseTables();
+#else
+ for(auto& g:globals)g=val();
+#endif
 #if UNOPYTHON_TINY_RAM
  activeFrame=nullptr;
 #else
@@ -26,6 +43,9 @@ void UnoVM::reportMemory(){
  row("Bytes arena B: ",byteHigh,BYTE_ARENA,bytePeak);
 #if UNOPYTHON_SHARED_POOLS
  io.text("Shared space left B: ");io.number(sizeof(strings)-used-byteHigh,false);io.text("\n");
+#endif
+#if UNOPYTHON_DEMAND
+ io.text("VM tables B: ");io.number(tableBytes(),false);io.text("\n");
 #endif
  row("Collection cells: ",cellCount,CELL_SLOTS,cellPeak);
  uint32_t gap=io.minStackGap();
@@ -107,6 +127,9 @@ bool UnoVM::get(const char* n,Val& v){
 // Variable arrays never move during a script run. A loop can reuse its slot
 // across iterations, including string compaction and nested function calls.
 UnoVM::Val* UnoVM::variableSlot(const char* n){
+#if UNOPYTHON_DEMAND
+  if(!frameCount&&!ensureTable(globals,GLOBALS))return nullptr;
+#endif
   Val* a=frameCount?localFrame().vars:globals;
   uint8_t& count=frameCount?localFrame().count:globalCount;
   if(Val* slot=findSlot(a,count,n))return slot;

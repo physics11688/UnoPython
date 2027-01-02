@@ -1,6 +1,33 @@
 #include <sys/mman.h>
 #include "mock_io.h"
 int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const char* expected,bool interactive=false){char b[UnoVM::SOURCE];strcpy(b,code);io.out.clear();if(!vm.execute(b,interactive)){std::cerr<<"Unexpected error line "<<vm.errorLine()<<": "<<vm.error()<<"\n"<<code;abort();}assert(!strcmp(b,code));if(io.out!=expected){std::cerr<<"Expected: "<<expected<<"Actual: "<<io.out;abort();}count++;};auto error=[&](const char* code,const char* expected){char b[UnoVM::SOURCE];strcpy(b,code);if(vm.execute(b)||!strstr(vm.error(),expected)){std::cerr<<"Expected error "<<expected<<" got "<<(vm.error()?vm.error():"none")<<"\n"<<code;abort();}assert(!strcmp(b,code));count++;};
+#if UNOPYTHON_DEMAND
+ struct Budget:Mock {
+   bool allow=true;
+   bool canReserve(size_t) override {return allow;}
+ } budget;
+ UnoVM probe(budget);
+ auto checkTable=[&](const char* code,bool ok){
+   char src[256];strcpy(src,code);assert(probe.execute(src)==ok);
+   if(!ok)assert(strstr(probe.error(),"not enough memory for VM table"));
+ };
+ for(int pass=0;pass<32;pass++){
+   probe.reset();assert(!probe.tableBytes());
+   budget.allow=false;
+   checkTable("print(42)",true);
+   checkTable("a=1",false);checkTable("print([1])",false);
+   checkTable("def f():\n    pass",false);
+   assert(!probe.tableBytes());
+   budget.allow=true;
+   checkTable("a=1",true);assert(probe.tableBytes()==480);
+   checkTable("a=[]\na.append(a)",true);assert(probe.tableBytes()==1248);
+   checkTable("def f():\n    pass",true);assert(probe.tableBytes()==1472);
+   budget.allow=false;checkTable("import socket\ns=socket.socket()",false);
+   budget.allow=true;checkTable("import socket\ns=socket.socket()",true);
+   assert(probe.tableBytes()>1472);
+ }
+ probe.reset();assert(!probe.tableBytes());
+#endif
  // Nested locals and reference-counted return values survive frame teardown.
  vm.reset();
  test("def walk(n):\n    x=[n]\n    if n>0:\n        y=walk(n-1)\n        x.append(y[0])\n    return x\nprint(walk(2))","[2, 1]\n");

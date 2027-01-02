@@ -27,7 +27,7 @@ void UnoVM::compactStrings(Val* root){
   for(int i=0;i<funcCount;i++){mark(funcs[i].name);for(int j=0;j<funcs[i].argc;j++)mark(funcs[i].args[j]);}
   for(int i=0;i<routeCount;i++)mark(routes[i].path);
   for(int i=0;i<globalCount;i++){mark(globals[i].slotName);markVal(globals[i]);}
-  for(int i=0;i<CELL_SLOTS;i++)if(cells[i].nextCell!=CELL_FREE)markVal(cells[i]);
+  if(cellCount)for(int i=0;i<CELL_SLOTS;i++)if(cells[i].nextCell!=CELL_FREE)markVal(cells[i]);
   uint16_t dest=0;
   for(uint16_t src=0;src<used;){
     size_t len=strlen(strings+src)+1;
@@ -42,7 +42,7 @@ void UnoVM::compactStrings(Val* root){
         for(int i=0;i<funcCount;i++){if(funcs[i].name==src)funcs[i].name=dest;for(int j=0;j<funcs[i].argc;j++)if(funcs[i].args[j]==src)funcs[i].args[j]=dest;}
         for(int i=0;i<routeCount;i++)if(routes[i].path==src)routes[i].path=dest;
         for(int i=0;i<globalCount;i++){if(globals[i].slotName==src)globals[i].slotName=dest;moveVal(globals[i]);}
-        for(int i=0;i<CELL_SLOTS;i++)if(cells[i].nextCell!=CELL_FREE)moveVal(cells[i]);
+        if(cellCount)for(int i=0;i<CELL_SLOTS;i++)if(cells[i].nextCell!=CELL_FREE)moveVal(cells[i]);
         memmove(strings+dest,strings+src,len);
       }
       dest+=len;

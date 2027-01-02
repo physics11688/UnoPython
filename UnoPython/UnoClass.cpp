@@ -21,6 +21,9 @@ bool UnoVM::defineFunction(int head,int last,int indent,const char* p,uint8_t ow
  f.first=head+1;f.end=stop;next=stop;
  for(int j=0;j<funcCount;j++)if(funcs[j].name==f.name&&funcs[j].owner==owner){funcs[j]=f;return true;}
  if(funcCount==FUNCS)return fail("function table full");
+#if UNOPYTHON_DEMAND
+ if(!ensureTable(funcs,FUNCS))return false;
+#endif
  funcs[funcCount++]=f;return true;
 }
 UnoVM::Result UnoVM::classStatement(int& i,int last,int indent,const char* p){

@@ -25,6 +25,8 @@ jobs:
           UBSAN_OPTIONS=halt_on_error=1 ./low-ram-tests
           g++ -std=c++11 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie -DUNOPYTHON_RADIO=2 -DUNOPYTHON_SMALL_MATH=1 -DUNOPYTHON_SHARED_POOLS=1 -DUNOPYTHON_TINY_RAM=1 UnoPython/*.cpp tests/test_vm.cpp -o tiny-ram-tests
           UBSAN_OPTIONS=halt_on_error=1 ./tiny-ram-tests
+          g++ -std=c++11 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie -DUNOPYTHON_RADIO=2 -DUNOPYTHON_SMALL_MATH=1 -DUNOPYTHON_SHARED_POOLS=1 -DUNOPYTHON_TINY_RAM=1 -DUNOPYTHON_DEMAND=1 UnoPython/*.cpp tests/test_vm.cpp -o demand-tests
+          UBSAN_OPTIONS=halt_on_error=1 ./demand-tests
       - name: Test dedicated Wi-Fi and BLE protocols
         run: |
           g++ -std=c++11 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie UnoPython/UnoDirectWifi.cpp tests/test_radio.cpp -o radio-tests

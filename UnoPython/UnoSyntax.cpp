@@ -59,6 +59,9 @@ UnoVM::Val UnoVM::Parser::comprehension(bool dict,bool e){
  Val out=m.newCollection(dict?DICT:LIST);if(m.err)return val();
  // Python 3 comprehension variable must not leak. Save existing current-scope
  // binding (if present); otherwise remove the temporary slot when finished.
+#if UNOPYTHON_DEMAND
+ if(!m.frameCount&&!m.ensureTable(m.globals,GLOBALS))return val();
+#endif
  Val* vars=m.frameCount?m.localFrame().vars:m.globals;
  uint8_t& count=m.frameCount?m.localFrame().count:m.globalCount;
  int old=-1;for(int i=0;i<count;i++)if(!strcmp(m.strings+vars[i].slotName,name)){old=i;break;}

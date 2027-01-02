@@ -3,6 +3,9 @@
 #include <stddef.h>
 #include <string.h>
 #include "UnoConfig.h"
+#if UNOPYTHON_DEMAND
+#include <new>
+#endif
 #ifdef UNOPYTHON_PACKED_ERRORS
 extern const signed char unoMessages[];
 const char* unoExplain(const char*,char (&)[80]);
@@ -15,6 +18,9 @@ struct UnoIO {
   virtual void beginRun(){} // each execute(): forget an earlier interrupt request
   virtual bool interrupted()=0;
   virtual void pause(uint32_t ms)=0;
+#if UNOPYTHON_DEMAND
+  virtual bool canReserve(size_t){return true;}
+#endif
   virtual bool stackLow(){return false;}
   virtual uint32_t minStackGap() const{return UINT32_MAX;} // unavailable on generic hosts // asked before every nested block, call and expression
   virtual uint32_t ticks()=0;
@@ -89,6 +95,12 @@ public:
   static constexpr int STACK_RESERVE=3072;
   explicit UnoVM(UnoIO& io):io(io){reset();}
   void reset();
+#if UNOPYTHON_DEMAND
+  UnoVM(const UnoVM&)=delete;
+  UnoVM& operator=(const UnoVM&)=delete;
+  ~UnoVM(){releaseTables();}
+  size_t tableBytes() const;
+#endif
   // Stop servo signals without erasing REPL variables or Wi-Fi state.
   void stopOutputs(){clearServos();stopTone();}
   bool execute(const char* source,bool interactive=false); // only reads source
@@ -221,13 +233,32 @@ private:
   ByteBlock bytePool[BYTE_SLOTS];
   static constexpr int COL_SLOTS=12,CELL_SLOTS=64;
   enum :uint8_t {CELL_END=254,CELL_FREE=255};
-  Collection collections[COL_SLOTS]; Val cells[CELL_SLOTS]; uint8_t freeHint=CELL_SLOTS,cellCount=0,cellPeak=0;
+  Collection collections[COL_SLOTS];
+#if UNOPYTHON_DEMAND
+  // At most four fixed-size allocations per session. No resizing or
+  // eviction: pointers stay valid until reset, even inside callbacks.
+  template<class T> bool ensureTable(T*& p,size_t count){
+    if(p)return true;
+    if(io.canReserve(sizeof(T)*count))p=new(std::nothrow) T[count];
+    return p || fail("not enough memory for VM table");
+  }
+  void releaseTables();
+  Val* cells=nullptr;
+#else
+  Val cells[CELL_SLOTS];
+#endif
+  uint8_t freeHint=CELL_SLOTS,cellCount=0,cellPeak=0;
   void freeCell(int i){cells[i]=val();cells[i].nextCell=CELL_FREE;--cellCount;if(i<freeHint)freeHint=(uint8_t)i;}
   void collect(); void clearCollections(); Val newCollection(Type); bool addItem(const Val&,const Val&,const Val&);
   int itemCell(const Val&,int); int dictCell(const Val&,const Val&); bool keyOK(const Val&); bool equal(const Val&,const Val&,int=0);
   Val subscript(Val,Val); Val slice(const Val&,const Val&,const Val&,const Val&); bool putItem(Val,Val,Val); Val collectionMember(Val,const char*); Val collectionCall(Val,Val*,int);
   bool contains(const Val&,const Val&); void showCollection(Val,int); Val iterationItem(const Val&,int);
-  NetState nets[NET_SLOTS];uint32_t nextHandle=0;
+#if UNOPYTHON_DEMAND
+  NetState* nets=nullptr;
+#else
+  NetState nets[NET_SLOTS];
+#endif
+  uint32_t nextHandle=0;
   Val makeBytes(const uint8_t*,size_t,bool=false);Val bytesBuffer(size_t need=MAX_PACKET);Val address(const char*,int);Val peerAddress(const uint8_t*,uint16_t);
   Val index(Val,int);int length(const Val&);bool payload(const Val&,const uint8_t*&,size_t&);
   int allocNet(NetMode);int netSlot(uint32_t);uint32_t handle(int);void closeNet(int);void closeAll();
@@ -274,7 +305,12 @@ private:
   UnoIO& io;
   static constexpr int GLOBALS=40, FUNCS=16, FUNC_ID=100; // a function is NATIVE FUNC_ID+index
   static_assert(FUNC_ID+FUNCS<=M_SQRT,"function numbers");
+#if UNOPYTHON_DEMAND
+  Val* globals=nullptr;
+#else
   Val globals[GLOBALS];
+#endif
+  
   // Hints only: slot indices survive string compaction. Always recheck names.
   uint8_t globalHint[8]={};
   Val* findSlot(Val*,int,const char*);
@@ -287,7 +323,12 @@ private:
 #endif
   Line* lines=nullptr; Text source={}; int lineCount=0;
   const char* lineText(int i) const{return source.at(lines[i].offset());}
-  Func funcs[FUNCS]; uint32_t runGeneration=0;
+#if UNOPYTHON_DEMAND
+  Func* funcs=nullptr;
+#else
+  Func funcs[FUNCS];
+#endif
+   uint32_t runGeneration=0;
   struct ClassDef {uint16_t name; uint8_t base;};
   ClassDef classes[3];
   uint8_t globalCount,frameCount,funcCount,classCount=0;

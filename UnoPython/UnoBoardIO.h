@@ -65,6 +65,13 @@ public:
   bool stopped=false;
   uint32_t lowestGap=UINT32_MAX;
   // The heap grows up towards the stack and nothing traps an overlap on this board.
+#if UNOPYTHON_DEMAND
+  bool canReserve(size_t bytes) override {
+    // Leave space for allocator bookkeeping and the VM nesting guard.
+    const uintptr_t sp=(uintptr_t)__builtin_frame_address(0), heap=(uintptr_t)_sbrk(0);
+    return sp>heap && sp-heap>=UnoVM::STACK_RESERVE+bytes+256;
+  }
+#endif
   bool stackLow() override {
     const uintptr_t sp=(uintptr_t)__builtin_frame_address(0),heap=(uintptr_t)_sbrk(0);
     const uintptr_t gap=sp>heap?sp-heap:0;
