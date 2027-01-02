@@ -85,6 +85,14 @@ public:
   static constexpr int STACK_RESERVE=3072;
   explicit UnoVM(UnoIO& io):io(io){reset();}
   void reset();
+#ifdef UNOPYTHON_R4_COMPACT
+  // After reset and until the next run only. The embedding shell owns
+  // these bytes while the VM is idle, never between REPL commands.
+  template<size_t N> char* idleStorage(){
+    static_assert(N<=sizeof(byteArena),"idle storage exceeds byte arena");
+    return reinterpret_cast<char*>(byteArena);
+  }
+#endif
   // Stop servo signals without erasing REPL variables or Wi-Fi state.
   void stopOutputs(){clearServos();stopTone();}
   bool execute(const char* source,bool interactive=false); // only reads source
