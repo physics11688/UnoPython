@@ -359,6 +359,16 @@ private:
   static Val intVal(int32_t x,Type t=INT){Val v;v.t=t;v.setInt(x);return v;}
   static double decimal(const char*);
   static double powerNumber(double,double);
+#ifdef UNOPYTHON_PACKED_ERRORS
+  // Thumb-2 can pass an offset in a single instruction. Materialize
+  // the full Flash address once per handler instead of once per caller.
+  static const char* diagnostic(uint16_t offset){
+    return reinterpret_cast<const char*>(unoMessages)+offset;
+  }
+  __attribute__((noinline)) bool failAt(uint16_t offset){return fail(diagnostic(offset));}
+  __attribute__((noinline)) Val failedAt(uint16_t offset){return failed(diagnostic(offset));}
+  __attribute__((noinline)) Result failureAt(uint16_t offset){return failure(diagnostic(offset));}
+#endif
   bool fail(const char*);
   // Report an error and return an empty value; shared, as there are many callers.
   Val failed(const char*);
