@@ -81,7 +81,7 @@ UnoVM::Val UnoVM::str(const char* s){
 #endif
  cached=v.s[0]=used;memcpy(strings+used,s,n);used+=n;if(used>stringPeak)stringPeak=used;return v;
 }
-void UnoVM::show(const Val& v,bool repr,int depth){switch(v.t){case LIST:case DICT:showCollection(v,depth);break;case INSTANCE:io.text("<instance>");break;case CLASS:io.text("<class>");break;case BLEOBJ:io.text("<BLE>");break;case BOUND_METHOD:io.text("<bound method>");break;case NONE:io.text("None");break;case BOOL:io.text(v.number()?"True":"False");break;case INT:case FLOAT:io.number(v.number(),v.t==FLOAT);break;case STR:if(repr)io.text("'");io.text(cstr(v));if(repr)io.text("'");break;case PIN:io.text(v.aux==1?"ADC(":v.aux==2?"PWM(":v.aux==3?"DAC(":"Pin(");io.number(v.number(),false);io.text(")");break;case SERVO:io.text("<Servo>");break;case STRIP:io.text("<NeoPixel>");break;case WLAN:io.text("<WLAN>");break;case SOCK:io.text("<socket>");break;case RESPONSE:io.text("<HTTP response>");break;case BYTES:{io.text("b'");for(unsigned i=0;i<v.bytes()->len;i++){unsigned c=byteData(*v.bytes())[i];char b[5];if(c>=32&&c<127&&c!='\\'&&c!='\''){b[0]=(char)c;b[1]=0;}else snprintf(b,sizeof b,"\\x%02x",c);io.text(b);}io.text("'");break;}case ADDR:case ACCEPTED:case DGRAM:io.text("(");show(index(v,0),true);io.text(", ");show(index(v,1),true);io.text(")");break;case IPTUP:io.text("(");for(int i=0;i<4;i++){if(i)io.text(", ");io.text("'");io.text(strings+v.s[i]);io.text("'");}io.text(")");break;default:io.text("<builtin>");}}
+void UnoVM::show(Val v,bool repr,int depth){switch(v.t){case LIST:case DICT:showCollection(v,depth);break;case INSTANCE:io.text("<instance>");break;case CLASS:io.text("<class>");break;case BLEOBJ:io.text("<BLE>");break;case BOUND_METHOD:io.text("<bound method>");break;case NONE:io.text("None");break;case BOOL:io.text(v.number()?"True":"False");break;case INT:case FLOAT:io.number(v.number(),v.t==FLOAT);break;case STR:if(repr)io.text("'");io.text(cstr(v));if(repr)io.text("'");break;case PIN:io.text(v.aux==1?"ADC(":v.aux==2?"PWM(":v.aux==3?"DAC(":"Pin(");io.number(v.number(),false);io.text(")");break;case SERVO:io.text("<Servo>");break;case STRIP:io.text("<NeoPixel>");break;case WLAN:io.text("<WLAN>");break;case SOCK:io.text("<socket>");break;case RESPONSE:io.text("<HTTP response>");break;case BYTES:{io.text("b'");for(unsigned i=0;i<v.bytes()->len;i++){unsigned c=byteData(*v.bytes())[i];char b[5];if(c>=32&&c<127&&c!='\\'&&c!='\''){b[0]=(char)c;b[1]=0;}else snprintf(b,sizeof b,"\\x%02x",c);io.text(b);}io.text("'");break;}case ADDR:case ACCEPTED:case DGRAM:io.text("(");show(index(v,0),true);io.text(", ");show(index(v,1),true);io.text(")");break;case IPTUP:io.text("(");for(int i=0;i<4;i++){if(i)io.text(", ");io.text("'");io.text(strings+v.s[i]);io.text("'");}io.text(")");break;default:io.text("<builtin>");}}
 bool UnoVM::identStart(char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||c=='_';}
 bool UnoVM::identChar(char c){return identStart(c)||(c>='0'&&c<='9');}
 void UnoVM::ws(const char*& p){while(*p==' '||*p=='\t'||*p=='\r')p++;}
@@ -137,35 +137,41 @@ UnoVM::Val* UnoVM::variableSlot(const char* n){
   Val name=str(n);if(err)return nullptr;a[count].slotName=name.s[0];return a+count++;
 }
 bool UnoVM::set(const char* n,Val v){Val* slot=variableSlot(n);if(!slot)return false;*slot=v;return true;}
-UnoVM::Val UnoVM::member(const Val& v,const char* n){
+UnoVM::Val UnoVM::member(Val v,const char* n){
   // Attributes by owner type and, where a type has several kinds, by kind.
-  struct Names{uint8_t type,kind;const char* words;uint8_t ids[11];};
+  // Six IDs plus the two selectors fill eight bytes before the pointer.
+  // Split longer groups across adjacent rows without padding every row.
+  struct Names{uint8_t type,kind,ids[6];const char* words;};
   static const Names names[]={
-    {MOD,MACHINE,"Pin ADC DAC PWM Servo I2C SPI UART",{PIN_C,ADC_C,DAC_C,PWM_C,SERVO_C,I2C_C,SPI_C,UART_C}},
-    {MOD,TIME,"sleep sleep_ms ticks_ms ticks_diff ticks_add sync localtime time",{SLEEP,SLEEP_MS,TICKS_MS,TICKS_DIFF,TICKS_ADD,T_SYNC,T_LOCAL,T_TIME}},
-    {MOD,MATRIX,"show pixel fill clear image",{MX_SHOW,MX_PIXEL,MX_FILL,MX_CLEAR,MX_IMAGE}},
-    {MOD,MUSIC,"tone play stop",{MU_TONE,MU_PLAY,MU_STOP}},
-    {MOD,NEOPIXEL,"NeoPixel",{NP_C}},
-    {MOD,SENSOR,"dht11 dht22 distance",{SN_DHT11,SN_DHT22,SN_DISTANCE}},
-    {MOD,NETWORK,"WLAN",{WLAN_C}},
-    {MOD,BLUETOOTH,"BLE",{BLE_C}},
-    {MOD,MATH,"sqrt sin cos tan floor ceil",{M_SQRT,M_SIN,M_COS,M_TAN,M_FLOOR,M_CEIL}},
-    {MOD,WEBSERVER,"Server",{WEB_C}},
-    {MOD,SOCKET,"socket",{S_C}},
-    {MOD,REQUESTS,"get post",{H_GET,H_POST}},
-    {BLEOBJ,0,"active advertise stop_advertising connected read write poll",{BLE_ACTIVE,BLE_ADV,BLE_STOP_ADV,BLE_CONNECTED,BLE_READ,BLE_WRITE,BLE_POLL}},
-    {SERVO,0,"write write_us read read_us detach deinit",{SERVO_WRITE,SERVO_US,SERVO_READ,SERVO_READ_US,SERVO_DETACH,SERVO_DETACH}},
-    {WEB,0,"route run serve_once",{WEB_ROUTE,WEB_RUN,WEB_ONCE}},
-    {SOCK,0,"connect bind listen accept send sendall recv sendto recvfrom close settimeout",{S_CONNECT,S_BIND,S_LISTEN,S_ACCEPT,S_SEND,S_SENDALL,S_RECV,S_SENDTO,S_RECVFROM,S_CLOSE,S_TIMEOUT}},
-    {RESPONSE,0,"read close",{H_READ,H_CLOSE}},
-    {BUS,1,"writeto readfrom writeto_mem readfrom_mem scan",{I_WRITE,I_READ,I_WRITEMEM,I_READMEM,I_SCAN}},
-    {BUS,2,"write read transfer",{SP_WRITE,SP_READ,SP_TRANSFER}},
-    {BUS,3,"write read any",{U_WRITE,U_READ,U_ANY}},
-    {PIN,0,"value on off toggle irq",{P_VALUE,P_ON,P_OFF,P_TOGGLE,P_IRQ}},
-    {PIN,1,"read_u16",{P_READ}},
-    {PIN,2,"duty_u16",{P_DUTY}},
-    {PIN,3,"write write_u16",{DAC_WRITE,DAC_U16}},
-    {WLAN,0,"active connect disconnect isconnected ifconfig start_ap",{W_ACTIVE,W_CONNECT,W_DISCONNECT,W_CONNECTED,W_CONFIG,W_START_AP}},
+    {MOD,MACHINE,{PIN_C,ADC_C,DAC_C,PWM_C,SERVO_C,I2C_C},"Pin ADC DAC PWM Servo I2C"},
+    {MOD,MACHINE,{SPI_C,UART_C},"SPI UART"},
+    {MOD,TIME,{SLEEP,SLEEP_MS,TICKS_MS,TICKS_DIFF,TICKS_ADD,T_SYNC},"sleep sleep_ms ticks_ms ticks_diff ticks_add sync"},
+    {MOD,TIME,{T_LOCAL,T_TIME},"localtime time"},
+    {MOD,MATRIX,{MX_SHOW,MX_PIXEL,MX_FILL,MX_CLEAR,MX_IMAGE},"show pixel fill clear image"},
+    {MOD,MUSIC,{MU_TONE,MU_PLAY,MU_STOP},"tone play stop"},
+    {MOD,NEOPIXEL,{NP_C},"NeoPixel"},
+    {MOD,SENSOR,{SN_DHT11,SN_DHT22,SN_DISTANCE},"dht11 dht22 distance"},
+    {MOD,NETWORK,{WLAN_C},"WLAN"},
+    {MOD,BLUETOOTH,{BLE_C},"BLE"},
+    {MOD,MATH,{M_SQRT,M_SIN,M_COS,M_TAN,M_FLOOR,M_CEIL},"sqrt sin cos tan floor ceil"},
+    {MOD,WEBSERVER,{WEB_C},"Server"},
+    {MOD,SOCKET,{S_C},"socket"},
+    {MOD,REQUESTS,{H_GET,H_POST},"get post"},
+    {BLEOBJ,0,{BLE_ACTIVE,BLE_ADV,BLE_STOP_ADV,BLE_CONNECTED,BLE_READ,BLE_WRITE},"active advertise stop_advertising connected read write"},
+    {BLEOBJ,0,{BLE_POLL},"poll"},
+    {SERVO,0,{SERVO_WRITE,SERVO_US,SERVO_READ,SERVO_READ_US,SERVO_DETACH,SERVO_DETACH},"write write_us read read_us detach deinit"},
+    {WEB,0,{WEB_ROUTE,WEB_RUN,WEB_ONCE},"route run serve_once"},
+    {SOCK,0,{S_CONNECT,S_BIND,S_LISTEN,S_ACCEPT,S_SEND,S_SENDALL},"connect bind listen accept send sendall"},
+    {SOCK,0,{S_RECV,S_SENDTO,S_RECVFROM,S_CLOSE,S_TIMEOUT},"recv sendto recvfrom close settimeout"},
+    {RESPONSE,0,{H_READ,H_CLOSE},"read close"},
+    {BUS,1,{I_WRITE,I_READ,I_WRITEMEM,I_READMEM,I_SCAN},"writeto readfrom writeto_mem readfrom_mem scan"},
+    {BUS,2,{SP_WRITE,SP_READ,SP_TRANSFER},"write read transfer"},
+    {BUS,3,{U_WRITE,U_READ,U_ANY},"write read any"},
+    {PIN,0,{P_VALUE,P_ON,P_OFF,P_TOGGLE,P_IRQ},"value on off toggle irq"},
+    {PIN,1,{P_READ},"read_u16"},
+    {PIN,2,{P_DUTY},"duty_u16"},
+    {PIN,3,{DAC_WRITE,DAC_U16},"write write_u16"},
+    {WLAN,0,{W_ACTIVE,W_CONNECT,W_DISCONNECT,W_CONNECTED,W_CONFIG,W_START_AP},"active connect disconnect isconnected ifconfig start_ap"},
   };
   if(v.t==INSTANCE||v.t==CLASS)return objectMember(v,n);
   if(v.t==LIST||v.t==DICT)return collectionMember(v,n);
@@ -184,7 +190,7 @@ UnoVM::Val UnoVM::member(const Val& v,const char* n){
   if(v.t==NATIVE&&v.integer()==PIN_C)if(int at=position(n,"IN OUT PULL_UP IRQ_RISING IRQ_FALLING"))return intVal(at>3?at-3:at-1);
   const int kind=v.t==PIN?v.aux:v.t==MOD||v.t==BUS?(int)v.number():0;
   for(const Names& row:names)if(row.type==v.t&&row.kind==kind){
-    int at=position(n,row.words);if(!at)break;
+    int at=position(n,row.words);if(!at)continue;
     Val r=intVal(row.ids[at-1],NATIVE);
     if(oneOf(v.t,1UL<<SOCK|1UL<<RESPONSE|1UL<<SERVO|1UL<<WEB))r.setTag(v.tag());
     if(oneOf(v.t,1UL<<BUS|1UL<<PIN|1UL<<WLAN))r.aux=(uint8_t)v.number();

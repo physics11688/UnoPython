@@ -55,7 +55,7 @@ void UnoVM::compactStrings(Val* root){
 // Portable float-to-text (including targets with integer-only printf).
 // Seven significant decimal digits, rounded, with scientific notation for
 // very small/large numbers; this is intentionally not CPython's exact repr.
-UnoVM::Val UnoVM::scalarString(const Val& v){
+UnoVM::Val UnoVM::scalarString(Val v){
   if(v.t==STR)return v;
   if(v.t==NONE)return str("None");
   if(v.t==BOOL)return str(v.number()?"True":"False");
