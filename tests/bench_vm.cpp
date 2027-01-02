@@ -27,6 +27,9 @@ struct BenchIO : UnoIO {
 int main(){
  struct Case{const char* name;const char* source;double expected;};
  const Case cases[]={
+  {"while integer limit","i=0\nwhile i<100000:\n    i+=1\nprint(i)",100000},
+  {"while descending","i=100000\nwhile i>=1:\n    i-=1\nprint(i)",0},
+  {"while fallback","i=0\nn=100000\nwhile i<n:\n    i+=1\nprint(i)",100000},
   {"24 variable loop","a=0\nb=0\nc=0\nd=0\ne=0\nf=0\ng=0\nh=0\nj=0\nk=0\nl=0\nm=0\nn=0\no=0\np=0\nq=0\nr=0\ns=0\nt=0\nu=0\nv=0\nw=0\ntotal=0\nfor i in range(100000):\n    total+=i%10\nprint(total)",450000},
   {"integer loop","total=0\nfor i in range(100000):\n    total+=(i%10)*3+1\nprint(total)",1450000},
   {"list allocation + append","total=0\nfor i in range(3000):\n    a=[]\n    for j in range(48):\n        a.append(j)\n    total+=sum(a)\nprint(total)",3384000},

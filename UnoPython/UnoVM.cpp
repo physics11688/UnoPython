@@ -312,6 +312,66 @@ __attribute__((noinline)) bool UnoVM::execute(const char* text,bool interactive)
  return execute({text,nullptr,&whole,1},table,MAXLINES,SOURCE,interactive);
 }
 __attribute__((noinline)) bool UnoVM::execute(const Text& text,Line* table,int entries,size_t limit,bool interactive){lines=table;source=text;size_t total=0;for(int i=0;i<text.count;i++)total+=Text::length(text.parts[i]);lineCount=0;io.beginRun();clearIRQ();webId=0;routeCount=0;funcCount=classCount=0;compactStrings();stringPeak=used;bytePeak=byteHigh;cellPeak=cellCount;if(++runGeneration==0)++runGeneration;webRunning=false;err=nullptr;errLine=0;currentLine=0;exprDepth=blockDepth=0;frameCount=funcCount=0;if(total>=limit)return fail("source too large");if(!prepare(entries)||!lineCount){lines=nullptr;lineCount=0;return !err;}Result r=run(0,lineCount,0,interactive);if(!err&&r.flow!=NORMAL)fail("break/continue/return outside appropriate block");clearIRQ();if(err&&errKind==E_INTERRUPT)stopOutputs();webId=0;routeCount=0;collect();lines=nullptr;lineCount=0;return !err;}
+#if UNOPYTHON_WHILE_BYTECODE
+// Emit only after the ordinary parser has validated and evaluated the first
+// iteration. A miss has no side effects. Slots in the current scope are stable
+// for the loop's lifetime; a global seen from a function could be shadowed.
+__attribute__((noinline)) void UnoVM::compileWhile(const char* p, WhileCode& code){
+  char name[24];
+  if(!identifier(p,name,sizeof(name)) || !strcmp(name,"True") ||
+     !strcmp(name,"False") || !strcmp(name,"None") || !strcmp(name,"not"))return;
+
+  WhileCode::Op op;
+  if(symbol(p,"<="))op=WhileCode::Le;
+  else if(symbol(p,">="))op=WhileCode::Ge;
+  else if(symbol(p,"=="))op=WhileCode::Eq;
+  else if(symbol(p,"!="))op=WhileCode::Ne;
+  else if(symbol(p,"<"))op=WhileCode::Lt;
+  else if(symbol(p,">"))op=WhileCode::Gt;
+  else return;
+  ws(p);
+  if(*p<'0'||*p>'9')return;
+  uint32_t limit=0;
+  do{
+    unsigned digit=*p++-'0';
+    if(limit>(2147483647u-digit)/10u)return;
+    limit=limit*10+digit;
+  }while(*p>='0'&&*p<='9');
+  if(!colon(p))return;
+
+  const Val* slots=frameCount?frames[frameCount-1].vars:globals;
+  int count=frameCount?frames[frameCount-1].count:globalCount;
+  for(int i=count-1;i>=0;--i){
+    if(!sameName(name,strings+slots[i].slotName))continue;
+    if(!whole(slots[i]))return;
+    code.slot=uint8_t(i);
+    code.limit=int32_t(limit);
+    code.op=op;
+    return;
+  }
+}
+
+// One fused instruction: load a slot, compare with a signed immediate and
+// branch. On a type change the caller retries this iteration with the parser.
+bool UnoVM::evalWhile(WhileCode& code,bool& take){
+  const Val& v=(frameCount?frames[frameCount-1].vars:globals)[code.slot];
+  if(!whole(v)){code.op=WhileCode::Parse;return false;}
+  if(!enterExpr()){take=false;return true;}
+  const int32_t n=v.integer();
+  switch(code.op){
+    case WhileCode::Lt:take=n<code.limit;break;
+    case WhileCode::Le:take=n<=code.limit;break;
+    case WhileCode::Gt:take=n>code.limit;break;
+    case WhileCode::Ge:take=n>=code.limit;break;
+    case WhileCode::Eq:take=n==code.limit;break;
+    case WhileCode::Ne:take=n!=code.limit;break;
+    case WhileCode::Parse:take=false;break;
+  }
+  --exprDepth;
+  return true;
+}
+#endif
+
 UnoVM::Result UnoVM::run(int first,int last,int indent,bool interactive){if(++blockDepth>12){--blockDepth;return failure("block nesting limit");}if(io.stackLow()){--blockDepth;return failure("not enough memory for this nesting");}Result r={NORMAL,val()};for(int i=first;i<last&&!err;){currentLine=i;if(io.interrupted()){fail("KeyboardInterrupt");break;}dispatchIRQ();if(err)break;if(lines[i].indent()!=indent){fail("unexpected indentation");break;}r=statement(i,last,indent,interactive);if(r.flow!=NORMAL)break;maybeCompactStrings();}--blockDepth;if(err)r.flow=FAILED;return r;}
 UnoVM::Val UnoVM::functionCall(int index,Val* a,int n){if(index>=funcCount)return failed("function is only valid in its source run");Func& f=funcs[index];if(f.owner&&(n<1||!instanceOf(a[0],f.owner-1)))return failed("method requires an instance of its class");if(n!=f.argc)return failed("wrong number of function arguments");if(frameCount>=3)return failed("function call depth limit");int saved=currentLine;Frame& frame=frames[frameCount++];frame.count=0;for(int i=0;i<n;i++)set(strings+f.args[i],a[i]);Result r=run(f.first,f.end,lines[f.first].indent(),false);for(auto& g:frame.vars)g=val();frame.count=0;frameCount--;currentLine=saved;if(r.flow==BREAK||r.flow==CONTINUE)fail("loop control outside loop");return r.flow==RETURN?r.value:val();}
 UnoVM::Result UnoVM::statement(int& i,int last,int indent,bool interactive){const int start=i++;const char* p=lineText(start);ws(p);Result ok={NORMAL,val()};
@@ -320,7 +380,40 @@ UnoVM::Result UnoVM::statement(int& i,int last,int indent,bool interactive){cons
   if(*p=='t'&&word(p,"try"))return tryStatement(i,last,indent,p);
   if(*p=='r'&&word(p,"raise"))return raiseStatement(p);
   if(*p=='i'&&word(p,"if")){bool taken=false;int h=start;bool isElse=false;while(true){currentLine=h;bool take=false;if(isElse){if(!colon(p))return failure("expected :");take=!taken;}else{Parser q(*this,p);Val v=q.expr(!taken);if(!err&&!colon(q.p))fail("expected :");if(err)return failure();take=!taken&&truth(v);}int stop;if(!body(h,stop))return failure();i=stop;if(take){taken=true;Result r=run(h+1,stop,lines[h+1].indent(),false);if(r.flow!=NORMAL)return r;}if(isElse||i>=last||lines[i].indent()!=indent)break;const char* next=lineText(i);if(word(next,"elif")){h=i;p=next;}else if(word(next,"else")){h=i;p=next;isElse=true;}else break;}return ok;}
-  if(*p=='w'&&word(p,"while")){int stop;if(!body(start,stop))return failure();i=stop;while(!err){maybeCompactStrings();currentLine=start;if(io.interrupted()){fail("KeyboardInterrupt");break;}Parser q(*this,p);Val v=q.expr();if(!err&&!colon(q.p))fail("expected :");if(err||!truth(v))break;Result r=run(start+1,stop,lines[start+1].indent(),false);if(r.flow==BREAK)break;if(r.flow==RETURN||r.flow==FAILED)return r;}return err?failure():ok;}
+  if(*p=='w'&&word(p,"while")){
+    int stop;
+    if(!body(start,stop))return failure();
+    i=stop;
+#if UNOPYTHON_WHILE_BYTECODE
+    WhileCode code;
+    bool first=true;
+#endif
+    while(!err){
+      maybeCompactStrings();
+      currentLine=start;
+      if(io.interrupted()){fail("KeyboardInterrupt");break;}
+      bool take=false;
+#if UNOPYTHON_WHILE_BYTECODE
+      if(code.op==WhileCode::Parse || !evalWhile(code,take))
+#endif
+      {
+        Parser q(*this,p);
+        Val v=q.expr();
+        if(!err&&!colon(q.p))fail("expected :");
+        if(err)break;
+        take=truth(v);
+#if UNOPYTHON_WHILE_BYTECODE
+        if(first&&take)compileWhile(p,code);
+        first=false;
+#endif
+      }
+      if(!take)break;
+      Result r=run(start+1,stop,lines[start+1].indent(),false);
+      if(r.flow==BREAK)break;
+      if(r.flow==RETURN||r.flow==FAILED)return r;
+    }
+    return err?failure():ok;
+  }
   if(*p=='f'&&word(p,"for")){char name[24];if(!identifier(p,name,sizeof(name))||!word(p,"in") )return failure("expected for name in iterable:");const char* saved=p;if(!word(p,"range")||!symbol(p,"(")){p=saved;Parser q(*this,p);Val iterable=q.expr();if(!err&&!colon(q.p))fail("expected :");if(err)return failure();if(length(iterable)<0)return failure("for expects an iterable");int stop;if(!body(start,stop))return failure();i=stop;int initial=length(iterable);Val* loopVar=nullptr;for(int j=0;j<length(iterable);j++){maybeCompactStrings(&iterable);currentLine=start;if(io.interrupted())return failure("KeyboardInterrupt");if(iterable.t==DICT&&iterable.col()->len!=initial)return failure("dictionary changed size during iteration");Val item=(iterable.t==LIST||iterable.t==DICT)?iterationItem(iterable,j):index(iterable,j);if(err)return failure();if(!loopVar)loopVar=variableSlot(name);if(!loopVar)return failure();*loopVar=item;Result r=run(start+1,stop,lines[start+1].indent(),false);if(r.flow==BREAK)break;if(r.flow==RETURN||r.flow==FAILED)return r;if(iterable.t==DICT&&iterable.col()->len!=initial)return failure("dictionary changed size during iteration");}return ok;}Parser q(*this,p);Val a[3];int n=0;do{if(n==3)return failure("range expects 1..3 arguments");a[n++]=q.expr();}while(!err&&symbol(q.p,","));if(err)return failure();if(!symbol(q.p,")")||!colon(q.p))return failure("expected ): after range");for(int j=0;j<n;j++)if(!whole(a[j]))return failure("range expects integers");int64_t x=n==1?0:a[0].integer(),limit=a[n==1?0:1].integer(),step=n==3?a[2].integer():1;if(!step)return failure("range step cannot be zero");int stop;if(!body(start,stop))return failure();i=stop;Val* loopVar=nullptr;for(;step>0?x<limit:x>limit;x+=step){maybeCompactStrings();currentLine=start;if(io.interrupted())return failure("KeyboardInterrupt");if(!loopVar)loopVar=variableSlot(name);if(!loopVar)return failure();*loopVar=intVal((int32_t)x);Result r=run(start+1,stop,lines[start+1].indent(),false);if(r.flow==BREAK)break;if(r.flow==RETURN||r.flow==FAILED)return r;}return ok;}
   if(*p=='d'&&word(p,"def")){if(indent||frameCount)return failure("only top-level def supported");return defineFunction(start,last,indent,p,0,i)?ok:failure();}
   if(*p=='b'&&word(p,"break")){if(!end(p))return failure("unexpected text after break");return {BREAK,val()};}if(*p=='c'&&word(p,"continue")){if(!end(p))return failure("unexpected text after continue");return {CONTINUE,val()};}if(*p=='r'&&word(p,"return")){if(!frameCount)return failure("return outside function");if(end(p))return {RETURN,val()};Parser q(*this,p);Val v=q.expr();if(!err&&!end(q.p))fail("unexpected text after return");return {err?FAILED:RETURN,v};}if(*p=='p'&&word(p,"pass")){if(!end(p))return failure("unexpected text after pass");return ok;}

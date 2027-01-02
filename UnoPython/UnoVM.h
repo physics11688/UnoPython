@@ -282,6 +282,16 @@ private:
   int physicalLine(int) const;
   int blockEnd(int,int);
   Result run(int,int,int,bool);
+#if UNOPYTHON_WHILE_BYTECODE
+  struct WhileCode {
+    enum Op:uint8_t {Parse,Lt,Le,Gt,Ge,Eq,Ne};
+    int32_t limit;
+    uint8_t slot;
+    Op op=Parse;
+  };
+  void compileWhile(const char*,WhileCode&);
+  bool evalWhile(WhileCode&,bool&);
+#endif
   Result statement(int&,int,int,bool);
   Val call(const Val&,Val*,int); Val callNative(Val,Val*,int); Val decodeBytes(const Val&); Val concat(const Val&,const Val&);
   Val member(Val,const char*);
