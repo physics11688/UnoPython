@@ -20,9 +20,9 @@ static const char glyphs[]=
 bool UnoVM::rest(uint32_t ms){io.pause(ms);return !io.interrupted()||fail("KeyboardInterrupt");}
 int UnoVM::partPin(const Val& v){
   if((v.t!=PIN||v.aux)&&!whole(v)){fail("expected pin number");return -1;}
-  if(v.number()<0||v.number()>19){fail("pin must be 0..19 (A0..A5 = 14..19)");return -1;}
-  if(servoPinBusy((int)v.number())){fail("pin is in use by Servo");return -1;}
-  return (int)v.number();
+  if(v.integer()<0||v.integer()>19){fail("pin must be 0..19 (A0..A5 = 14..19)");return -1;}
+  if(servoPinBusy((int)v.integer())){fail("pin is in use by Servo");return -1;}
+  return (int)v.integer();
 }
 
 // Put a text into the picture with its left edge at x; returns its width.

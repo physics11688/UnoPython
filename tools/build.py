@@ -148,6 +148,15 @@ def main():
         "--build-property", f"compiler.cpp.extra_flags=-DUNOPYTHON_RADIO={PROFILES[args.profile]} {c}",
         "--build-property", f"compiler.c.extra_flags={c}",
         "--build-property", f"compiler.c.elf.extra_flags={link}", sketch)
+    if args.compact_r4 and os.environ.get("GITHUB_ACTIONS") == "true":
+        # Report the linked ARM image, including buffers from the board core.
+        nm = next((tc / "data/packages/arduino/tools").glob("*/*/bin/arm-none-eabi-nm*"), None)
+        elf = next(out.glob("*.elf"), None)
+        if nm and elf:
+            result = subprocess.run([nm, "-S", "--size-sort", "-C", elf],
+                                    capture_output=True, text=True, errors="replace")
+            rows = [s for s in result.stdout.splitlines() if re.match(r"^\w+ \w+ [bBdD] ", s)]
+            print("Largest static RAM symbols (hexadecimal sizes)", *rows[-25:], sep="\n")
     if args.port:
         port = args.port
         if port == "auto":

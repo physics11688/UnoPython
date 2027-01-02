@@ -18,7 +18,7 @@ bool UnoVM::defineFunction(int head,int last,int indent,const char* p,uint8_t ow
  if(!colon(p))return fail("expected :");
  int stop=blockEnd(head+1,indent);
  if(stop==head+1||stop>last)return fail("expected indented block");
- f.first=head+1;f.end=stop;next=stop;
+ f.first=head+1;next=stop;
  for(int j=0;j<funcCount;j++)if(funcs[j].name==f.name&&funcs[j].owner==owner){funcs[j]=f;return true;}
  if(funcCount==FUNCS)return fail("function table full");
  funcs[funcCount++]=f;return true;

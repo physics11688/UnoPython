@@ -406,6 +406,10 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
   assert(run(source+"print(t,f15(4),f0(1))\n")&&io.out=="230 19 0\n");
   assert(!run(source+"print(t)\n\nprint(nope) # x")&&!strcmp(vm.error(),"unknown name")&&vm.errorLine()==528);
   assert(!run(source+"def f16():\n    pass")&&strstr(vm.error(),"function table full"));
+  // Last legal function body, all four parameters and all eight frame slots.
+  std::string late;for(int i=0;i<493;i++)late+="pass\n";
+  late+="def late(a,b,c,d):\n    w=a\n    x=b\n    y=c\n    z=d\n    return w+x+y+z\nprint(late(1,2,3,4))\n";
+  assert(run(late)&&io.out=="10\n");
   source.clear();for(int i=0;i<500;i++)source+="pass\n";assert(run(source));assert(!run(source+"pass")&&strstr(vm.error(),"500 nonempty")&&vm.errorLine()==501);
   assert(run(std::string("#")+std::string(150,'c')+"\n"+std::string(16000,'\n')+"print(7)")&&io.out=="7\n");
   assert(!run(std::string(UnoVM::LONG_SOURCE,'\n'))&&strstr(vm.error(),"too large"));

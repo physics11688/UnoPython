@@ -1,7 +1,7 @@
 #include "UnoVM.h"
 #include <string.h>
 void UnoVM::clearIRQ(){for(int i=0;i<2;i++){if(irqHandlers[i]>=0)io.irqDetach(i+2);irqHandlers[i]=-1;}inIRQ=false;}
-void UnoVM::dispatchIRQ(){if(inIRQ||err)return;inIRQ=true;for(int i=0;i<2&&!err;i++)if(irqHandlers[i]>=0&&io.irqTake(i+2)){Val arg=val(PIN,i+2);functionCall(irqHandlers[i],&arg,1);}inIRQ=false;}
+void UnoVM::dispatchIRQ(){if(inIRQ||err)return;inIRQ=true;for(int i=0;i<2&&!err;i++)if(irqHandlers[i]>=0&&io.irqTake(i+2)){Val arg=intVal(i+2,PIN);functionCall(irqHandlers[i],&arg,1);}inIRQ=false;}
 UnoVM::Val UnoVM::peripheralCall(int id,Val f,Val* a,int n){
  auto within=[&](int j,int lo,int hi){return j<n&&whole(a[j])&&a[j].integer()>=lo&&a[j].integer()<=hi;};
  auto bad=[&](const char* e)->Val{return failed(e);};
@@ -15,7 +15,7 @@ UnoVM::Val UnoVM::peripheralCall(int id,Val f,Val* a,int n){
   if(n>=2){if(!within(1,1,bus==1?400000:bus==2?8000000:1000000))return bad("invalid bus rate");rate=a[1].integer();}
   if(n>=3){if(!within(2,0,1))return bad("SPI polarity must be 0 or 1");polarity=a[2].integer();}
   if(n==4){if(!within(3,0,1))return bad("SPI phase must be 0 or 1");phase=a[3].integer();}
-  if(!io.busBegin(bus,rate,polarity,phase))return bad("bus initialization failed");return val(BUS,bus);}
+  if(!io.busBegin(bus,rate,polarity,phase))return bad("bus initialization failed");return intVal(bus,BUS);}
  if(id==I_SCAN){if(n!=0)return bad("scan expects no arguments");Val result=newCollection(LIST);if(err)return val();for(int addr=8;addr<=119;addr++){if(io.interrupted())return bad("KeyboardInterrupt");int r=io.i2cProbe(addr);if(r<0)return bad("I2C scan bus error");if(r&& !addItem(result,intVal(addr),val()))return val();}return result;}
  const uint8_t* data=nullptr;size_t size=0;
  if(id==I_WRITE||id==I_WRITEMEM){bool mem=id==I_WRITEMEM;if(n!=(mem?3:2)||!within(0,8,119)||(mem&&!within(1,0,255)))return bad("invalid I2C address/register");if(!payload(a[mem?2:1],data,size))return val();if(size>(mem?31:32))return bad("I2C write limit 32 bytes including register");uint8_t b[32];if(mem){b[0]=(uint8_t)a[1].integer();memcpy(b+1,data,size);data=b;size++;}int r=io.i2cWrite(a[0].integer(),data,size,true);if(r!=(int)size)return bad("I2C write failed or NACK");return mem?val():intVal(r);}
@@ -34,8 +34,8 @@ UnoVM::Val UnoVM::servoCall(int id,Val f,Val* a,int n){
  if(id==SERVO_C){
    if(n!=1&&n!=3)return bad("Servo(pin) or Servo(pin, min_us, max_us)");
    if((a[0].t!=PIN||a[0].aux!=0)&&!whole(a[0]))return bad("Servo requires a pin number or Pin");
-   if(a[0].number()<2||a[0].number()>13)return bad("Servo signal pin must be D2..D13");
-   int pin=(int)a[0].number(),lo=1000,hi=2000;
+   if(a[0].integer()<2||a[0].integer()>13)return bad("Servo signal pin must be D2..D13");
+   int pin=(int)a[0].integer(),lo=1000,hi=2000;
    if(n==3){if(!within(1,500,1500)||!within(2,1500,2500)||a[1].integer()>=a[2].integer())return bad("invalid Servo pulse range (500..2500 us, around 1500)");lo=a[1].integer();hi=a[2].integer();}
    if(servoPinBusy(pin))return bad("pin is in use by Servo");
    if((pin==2||pin==3)&&irqHandlers[pin-2]>=0)return bad("pin is in use by IRQ");
