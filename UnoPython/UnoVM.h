@@ -134,9 +134,10 @@ private:
   struct Val {
     union {uint32_t raw[2];uint16_t s[4];};
     uint8_t t=NONE,aux=0;
-    // The last two bytes belong to the variable slot, never to its value.
-    // Set before publishing a slot. Assignment and copies leave names alone.
-    uint16_t slotName;
+    // Slot metadata stays in place when a value is copied or assigned.
+    // A collection cell never needs a variable name, and vice versa.
+    union {uint16_t slotName; uint8_t nextCell;};
+    int nativeId() const {return int(raw[0]);} // Only for NATIVE.
     Val():raw{0,0}{} Val(const Val& o):raw{0,0},t(o.t),aux(o.aux){copy(o);}
     double number()const{
       if(t==NATIVE||t==CLASS)return raw[0];
@@ -181,8 +182,8 @@ private:
   ByteBlock bytePool[BYTE_SLOTS];
   static constexpr int COL_SLOTS=12,CELL_SLOTS=64;
   enum :uint8_t {CELL_END=254,CELL_FREE=255};
-  Collection collections[COL_SLOTS]; Val cells[CELL_SLOTS]; uint8_t links[CELL_SLOTS]; uint8_t freeHint=CELL_SLOTS,cellCount=0,cellPeak=0;
-  void freeCell(int i){cells[i]=val();links[i]=CELL_FREE;--cellCount;if(i<freeHint)freeHint=(uint8_t)i;}
+  Collection collections[COL_SLOTS]; Val cells[CELL_SLOTS]; uint8_t freeHint=CELL_SLOTS,cellCount=0,cellPeak=0;
+  void freeCell(int i){cells[i]=val();cells[i].nextCell=CELL_FREE;--cellCount;if(i<freeHint)freeHint=(uint8_t)i;}
   void collect(); void clearCollections(); Val newCollection(Type); bool addItem(const Val&,const Val&,const Val&);
   int itemCell(const Val&,int); int dictCell(const Val&,const Val&); bool keyOK(const Val&); bool equal(const Val&,const Val&,int=0);
   Val subscript(Val,Val); Val slice(const Val&,const Val&,const Val&,const Val&); bool putItem(Val,Val,Val); Val collectionMember(Val,const char*); Val collectionCall(Val,Val*,int);
@@ -254,7 +255,8 @@ private:
   void webClient(int);
   bool webReply(int,int,const char*,const uint8_t*,size_t);
   static Val boolVal(bool b){return intVal(b,BOOL);}
-  static Val val(Type t=NONE,double n=0);
+  static Val val(Type t=NONE);
+  static Val val(Type t,double n);
   static Val intVal(int32_t x,Type t=INT){Val v;v.t=t;v.setInt(x);return v;}
   static double decimal(const char*);
   static double powerNumber(double,double);

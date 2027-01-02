@@ -2,6 +2,15 @@
 #include "mock_io.h"
 int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const char* expected,bool interactive=false){char b[UnoVM::SOURCE];strcpy(b,code);io.out.clear();if(!vm.execute(b,interactive)){std::cerr<<"Unexpected error line "<<vm.errorLine()<<": "<<vm.error()<<"\n"<<code;abort();}assert(!strcmp(b,code));if(io.out!=expected){std::cerr<<"Expected: "<<expected<<"Actual: "<<io.out;abort();}count++;};auto error=[&](const char* code,const char* expected){char b[UnoVM::SOURCE];strcpy(b,code);if(vm.execute(b)||!strstr(vm.error(),expected)){std::cerr<<"Expected error "<<expected<<" got "<<(vm.error()?vm.error():"none")<<"\n"<<code;abort();}assert(!strcmp(b,code));count++;};
  vm.reset();
+ test("from time import ticks_diff, ticks_add\nprint(ticks_diff(536870912,0),ticks_diff(0,536870913))\nprint(ticks_add(0,-536870912),ticks_add(1073741823,536870911))","-536870912 536870911\n536870912 536870910\n");
+ error("ticks_add(1,536870912)","invalid ticks arguments");
+ error("ticks_add(1,-536870913)","invalid ticks arguments");
+ error("ticks_diff(0,1073741824)","invalid ticks arguments");
+ error("ticks_diff(-1,0)","invalid ticks arguments");
+ test("a=[]\nfor i in range(64):\n    a.append(i)\nfor i in range(64):\n    a[i]=63-i\nprint(len(a),sum(a),a[0],a[63])","64 2016 63 0\n");
+ vm.reset();
+ test("d={}\nfor i in range(32):\n    d[i]=i\nfor i in range(32):\n    d[i]=31-i\nprint(len(d),d[0],d[15],d[31])","32 31 16 0\n");
+ vm.reset();
  test("a=4\nb=7\na=b\nb=9\nprint(a,b)","7 9\n");
  test("def swap(a,b):\n    c=a\n    a=b\n    b=c\n    print(a,b)\nswap(a,b)\nprint(a,b)","9 7\n7 9\n");
  vm.reset();

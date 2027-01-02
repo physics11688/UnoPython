@@ -7,8 +7,8 @@ UnoVM::Val UnoVM::peripheralCall(int id,Val f,Val* a,int n){
  auto bad=[&](const char* e)->Val{return failed(e);};
  if(id==P_IRQ){if(servoPinBusy(f.aux))return bad("pin is in use by Servo");if(f.aux!=2&&f.aux!=3)return bad("IRQ only on D2 and D3");int i=f.aux-2;
   if(n==1&&a[0].t==NONE){io.irqDetach(f.aux);irqHandlers[i]=-1;return val();}
-  if(n!=2||a[0].t!=NATIVE||a[0].number()<FUNC_ID||a[0].number()>=FUNC_ID+funcCount||a[0].tag()!=runGeneration||!within(1,1,3)||funcs[(int)a[0].number()-FUNC_ID].argc!=1)return bad("irq(handler, trigger) needs one-argument def and trigger 1..3");
-  if(!io.irqAttach(f.aux,(int)a[1].number()))return bad("IRQ attach failed");irqHandlers[i]=(int)a[0].number()-FUNC_ID;return val();}
+  if(n!=2||a[0].t!=NATIVE||a[0].nativeId()<FUNC_ID||a[0].nativeId()>=FUNC_ID+funcCount||a[0].tag()!=runGeneration||!within(1,1,3)||funcs[a[0].nativeId()-FUNC_ID].argc!=1)return bad("irq(handler, trigger) needs one-argument def and trigger 1..3");
+  if(!io.irqAttach(f.aux,(int)a[1].number()))return bad("IRQ attach failed");irqHandlers[i]=a[0].nativeId()-FUNC_ID;return val();}
  if(id==I2C_C||id==SPI_C||id==UART_C){int bus=id==I2C_C?1:id==SPI_C?2:3;
   if(n<1||n>(bus==2?4:2)||!within(0,0,0))return bad("only bus 0 supported; use positional arguments");
   int rate=bus==1?100000:bus==2?1000000:9600;int polarity=0,phase=0;

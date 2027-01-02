@@ -68,18 +68,18 @@ UnoVM::Val UnoVM::objectMember(Val v,const char* name){
  int c=v.t==INSTANCE?v.col()->owner:(int)v.number();
  if(v.t==INSTANCE){
   // Attribute lookup without interning new names on failed reads.
-  for(int j=v.col()->head;j!=CELL_END;j=links[links[j]])if(!strcmp(cstr(cells[j]),name))return cells[links[j]];
+  for(int j=v.col()->head;j!=CELL_END;j=cells[cells[j].nextCell].nextCell)if(!strcmp(cstr(cells[j]),name))return cells[cells[j].nextCell];
  }
  int fn=findMethod(c,name);
  if(fn<0)return failed("unknown object attribute");
- if(v.t==CLASS){Val method=val(NATIVE,FUNC_ID+fn);method.setTag(runGeneration);return method;}
+ if(v.t==CLASS){Val method=intVal(FUNC_ID+fn,NATIVE);method.setTag(runGeneration);return method;}
  v.t=BOUND_METHOD;v.aux=(uint8_t)fn;return v;
 }
 bool UnoVM::putAttribute(Val v,const char* name,Val item){
  if(v.t!=INSTANCE||v.tag()!=runGeneration)return fail("attribute assignment requires current instance");
  Val key=str(name);if(err)return false;
  int i=dictCell(v,key);if(i<0)return addItem(v,key,item);
- cells[links[i]]=item;return true;
+ cells[cells[i].nextCell]=item;return true;
 }
 UnoVM::Val UnoVM::objectCall(Val f,Val* a,int n){
  if(f.tag()!=runGeneration)return failed("class/instance is only valid in its source run");

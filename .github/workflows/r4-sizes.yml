@@ -1,0 +1,53 @@
+name: UNO R4 firmware sizes
+on:
+  push:
+    branches: [codex/r4-compact-vm]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sizes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 56a3d254bbcf258bb41dd3ed271843569adc10c1
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: physics11688/UnoOS
+          ref: b3825d8d7bb655e3d5f74c5d4a939a2212319154
+          path: os
+          persist-credentials: false
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: "1.x"
+      - name: Compare identical combined profiles for UNO R4 WiFi
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variant in baseline candidate; do
+            python3 os/tools/build_integrated.py --unopython "$PWD/$variant" --toolchain "$RUNNER_TEMP/uno" --output "$RUNNER_TEMP/os-$variant" 2>&1 | tee "os-$variant.log"
+            python3 "$variant/tools/build.py" --toolchain "$RUNNER_TEMP/uno" --output "$RUNNER_TEMP/vm-$variant" 2>&1 | tee "vm-$variant.log"
+          done
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              for kind in ("os","vm"):
+                  sizes = []
+                  for variant in ("baseline","candidate"):
+                      log = Path(f"{kind}-{variant}.log").read_text()
+                      sizes.append([int(re.findall(pattern,log)[-1]) for pattern in
+                                    (r"Sketch uses (\d+) bytes",r"Global variables use (\d+) bytes")])
+                  delta = [b-a for a,b in zip(*sizes)]
+                  line = f"{kind} [flash, static RAM] baseline {sizes[0]} candidate {sizes[1]} delta {delta} bytes"
+                  print(line)
+                  print(line, file=summary)
+          PY
