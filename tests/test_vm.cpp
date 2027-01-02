@@ -2,6 +2,15 @@
 #include "mock_io.h"
 int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const char* expected,bool interactive=false){char b[UnoVM::SOURCE];strcpy(b,code);io.out.clear();if(!vm.execute(b,interactive)){std::cerr<<"Unexpected error line "<<vm.errorLine()<<": "<<vm.error()<<"\n"<<code;abort();}assert(!strcmp(b,code));if(io.out!=expected){std::cerr<<"Expected: "<<expected<<"Actual: "<<io.out;abort();}count++;};auto error=[&](const char* code,const char* expected){char b[UnoVM::SOURCE];strcpy(b,code);if(vm.execute(b)||!strstr(vm.error(),expected)){std::cerr<<"Expected error "<<expected<<" got "<<(vm.error()?vm.error():"none")<<"\n"<<code;abort();}assert(!strcmp(b,code));count++;};
  vm.reset();
+ test("from time import ticks_diff, ticks_add\nprint(ticks_diff(536870912,0),ticks_diff(0,536870913))\nprint(ticks_add(0,-536870912),ticks_add(1073741823,536870911))","-536870912 536870911\n536870912 536870910\n");
+ error("ticks_add(1,536870912)","invalid ticks arguments");
+ error("ticks_add(1,-536870913)","invalid ticks arguments");
+ error("ticks_diff(0,1073741824)","invalid ticks arguments");
+ error("ticks_diff(-1,0)","invalid ticks arguments");
+ test("a=[]\nfor i in range(64):\n    a.append(i)\nfor i in range(64):\n    a[i]=63-i\nprint(len(a),sum(a),a[0],a[63])","64 2016 63 0\n");
+ vm.reset();
+ test("d={}\nfor i in range(32):\n    d[i]=i\nfor i in range(32):\n    d[i]=31-i\nprint(len(d),d[0],d[15],d[31])","32 31 16 0\n");
+ vm.reset();
  test("a=4\nb=7\na=b\nb=9\nprint(a,b)","7 9\n");
  test("def swap(a,b):\n    c=a\n    a=b\n    b=c\n    print(a,b)\nswap(a,b)\nprint(a,b)","9 7\n7 9\n");
  vm.reset();
@@ -19,6 +28,13 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  test("a='a#b' # comment\nprint(a+'c', len(a), a[-1], bool(''), int(2.8))", "a#bc 3 b False 2\n");
  test("x=23", "",true);test("x+1", "24\n",true);
  test("from machine import Pin, ADC, PWM\nimport time\nled=Pin(13, Pin.OUT)\nled.on()\nfor i in range(3):\n    led.toggle()\n    time.sleep_ms(10)\nprint(led.value(),time.ticks_ms())\nbutton=Pin(2,Pin.IN,Pin.PULL_UP)\nprint(ADC(14).read_u16())\np=PWM(Pin(9))\np.duty_u16(32768)", "0 30\n32768\n");assert(io.pins[13]==0&&io.modes[13]==1&&io.modes[2]==2&&io.duties[9]==128);
+ test("p.duty_u16(128)","");assert(io.duties[9]==0);
+ test("p.duty_u16(129)","");assert(io.duties[9]==1);
+ test("p.duty_u16(32767)","");assert(io.duties[9]==127);
+ test("p.duty_u16(65535)","");assert(io.duties[9]==255);
+ error("p.duty_u16(65536)","invalid");assert(io.duties[9]==255);
+ error("p.duty_u16(1.5)","invalid");assert(io.duties[9]==255);
+ test("p.duty_u16(32768)","");assert(io.duties[9]==128);
  test("import network\nw=network.WLAN(network.STA_IF)\nw.active(True)\nw.connect('TEST','password')\nprint(w.isconnected())\nprint(w.ifconfig())\nprint(w.ifconfig()[0])\nw.disconnect()\nprint(w.isconnected())","True\n('192.168.1.50', '255.255.255.0', '192.168.1.1', '1.1.1.1')\n192.168.1.50\nFalse\n");assert(!io.connected);
  test("if True:\n    print('yes')\nelif missing():\n    print('no')\nelse:\n    print('no')", "yes\n");
  error("print(1/0)","division by zero");error("print(1e999)","out of range");error("if True:\nprint(1)","indented block");error("for i in range(1,2,0):\n    pass","step cannot be zero");error("Pin(20,Pin.OUT)","pin must");error("break","outside");error("return 1","outside");error("print(unknown)","unknown name");error("print((((((((((((1))))))))))))","nesting limit");error("w.connect('TEST','bad')","Wi-Fi connection failed");
@@ -334,6 +350,10 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  test("n.fill(7,8,9)\nn.write()","");assert(io.stripData=="\x08\x07\x09\x08\x07\x09\x08\x07\x09");
  test("n.fill((1,1,1))\nw=n.write\nw()","");assert(io.stripData==std::string(9,1));
  error("n[3]=(1,2,3)","out of range");error("n[-1]=(1,2,3)","out of range");error("n[0]=(1,2,256)","colour");error("n[0]=5","colour");error("n[0]=(1,2,'a')","colour");error("n.fill(1,2)","colour");error("n['a']=(1,2,3)","integer");error("print(n[3])","out of range");
+ error("print(n[2147483647])","out of range");
+ error("print(n[-2147483647])","out of range");
+ error("n[2147483647]=(9,9,9)","out of range");
+ test("print(n[0],n[2])","[1, 1, 1] [1, 1, 1]\n");
  error("NeoPixel(6,151)","invalid");error("NeoPixel(20,1)","pin must be");
  test("from machine import Pin\nm=NeoPixel(Pin(7),150)\nm[149]=(9,8,7)\nn=None\nq=NeoPixel(5,150)\nq=None\nr=NeoPixel(5,150)\nprint(m[149],len(r))","[9, 8, 7] 150\n");
  test("for i in range(300):\n    m[i%150]=(i%256,0,1)\nprint(m[0],m[149])","[150, 0, 1] [43, 0, 1]\n");
