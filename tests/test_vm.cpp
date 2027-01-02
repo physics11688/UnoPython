@@ -350,6 +350,10 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  test("n.fill(7,8,9)\nn.write()","");assert(io.stripData=="\x08\x07\x09\x08\x07\x09\x08\x07\x09");
  test("n.fill((1,1,1))\nw=n.write\nw()","");assert(io.stripData==std::string(9,1));
  error("n[3]=(1,2,3)","out of range");error("n[-1]=(1,2,3)","out of range");error("n[0]=(1,2,256)","colour");error("n[0]=5","colour");error("n[0]=(1,2,'a')","colour");error("n.fill(1,2)","colour");error("n['a']=(1,2,3)","integer");error("print(n[3])","out of range");
+ error("print(n[2147483647])","out of range");
+ error("print(n[-2147483647])","out of range");
+ error("n[2147483647]=(9,9,9)","out of range");
+ test("print(n[0],n[2])","[1, 1, 1] [1, 1, 1]\n");
  error("NeoPixel(6,151)","invalid");error("NeoPixel(20,1)","pin must be");
  test("from machine import Pin\nm=NeoPixel(Pin(7),150)\nm[149]=(9,8,7)\nn=None\nq=NeoPixel(5,150)\nq=None\nr=NeoPixel(5,150)\nprint(m[149],len(r))","[9, 8, 7] 150\n");
  test("for i in range(300):\n    m[i%150]=(i%256,0,1)\nprint(m[0],m[149])","[150, 0, 1] [43, 0, 1]\n");
