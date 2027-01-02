@@ -3,6 +3,7 @@ import hashlib
 
 # Digests of unmodified Arduino package sources. Never rewrite an unknown layout.
 SOURCES = {
+    "libraries/Storage/storage_common.h": "64fab38a645c55555a4bd365a27a6dd006553f0defd1d262540f4a0f55616d9a",
     "libraries/Wire/Wire.cpp": "f8e6f7bce40ecd0e5943f535bd774b1aab0885d328ecb955ae0b6ac8ad44e5c4",
     "libraries/WiFiS3/src/WiFi.cpp": "14bac07e2cf61c81285e82090c86525e45ee00db24ae155fb11c7ab955268468",
     "cores/arduino/usb/USB.cpp": "903c7bbeaccb80e4b6abf8ef55f7fef1fb030588464284b28ec595b1ea772614",
@@ -49,7 +50,11 @@ def install(core):
             raise RuntimeError(f"Unexpected Arduino source: {path}. Use an unmodified 1.6.0 package.")
         if filename.endswith("pinmux.inc"):
             continue
-        if filename.endswith("/Wire.cpp"):
+        if filename.endswith("/storage_common.h"):
+            # UnoOS uses DataFlashBlockDevice directly. Keep its operations,
+            # suppress only the Storage library's diagnostic formatting buffer.
+            variant = original.replace(b"#define STORAGE_DEBUG", b"/* no Storage debug tracing */")
+        elif filename.endswith("/Wire.cpp"):
             variant = controller_only(original.decode()).encode()
         elif filename.endswith("/WiFi.cpp"):
             # Direct Wi-Fi uses the modem, never the WiFiS3 singleton.

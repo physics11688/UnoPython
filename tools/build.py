@@ -128,7 +128,9 @@ def main():
     if args.compact_r4:
         import r4_profile
         r4_profile.install(core)
-        flags.extend(["-DUNOPYTHON_R4_COMPACT=1", "-fbuiltin"])
+        # Python files are served by UnoOS, not by the core's POSIX file table.
+        flags.extend(["-DUNOPYTHON_R4_COMPACT=1", "-fbuiltin",
+                      "-DMBED_CONF_PLATFORM_STDIO_MINIMAL_CONSOLE_ONLY=1"])
     if small_radio:
         flags += ["-DUNOPYTHON_DIRECT_WIFI=1", "-DUNOPYTHON_DIRECT_BLE=1"]
     if not args.native_backtrace:
