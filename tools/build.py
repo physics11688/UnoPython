@@ -63,6 +63,7 @@ def main():
     parser.add_argument("--toolchain", type=Path, default=ROOT / "build/arduino-toolchain")
     parser.add_argument("--output", type=Path, default=ROOT / "build/firmware")
     parser.add_argument("--sketch", type=Path, default=ROOT / "UnoPython", help="sketch directory; for firmware that embeds the interpreter")
+    parser.add_argument("--compact-r4", action="store_true", help="UNO R4 WiFi bridge, IIC1 controller and direct radio only")
     parser.add_argument("--no-lto", action="store_true", help="use normal compiler linking")
     parser.add_argument("--official-radio", action="store_true", help="use the larger WiFiS3 and ArduinoBLE libraries for Wi-Fi and BLE")
     parser.add_argument("--direct-radio", action="store_true", help=argparse.SUPPRESS)  # now the default
@@ -71,6 +72,8 @@ def main():
     parser.add_argument("--port", help="upload to this port: COM5, /dev/cu.usbmodem..., /dev/ttyACM0, or auto")
     args = parser.parse_args()
     small_radio = not args.official_radio
+    if args.compact_r4 and not small_radio:
+        parser.error("--compact-r4 requires the direct radio backend")
     sketch = args.sketch.resolve()
     if not (sketch / f"{sketch.name}.ino").is_file():
         parser.error(f"no sketch at {sketch}")
@@ -122,6 +125,12 @@ def main():
     patch_core(core)
 
     flags = []
+    if args.compact_r4:
+        import r4_profile
+        r4_profile.install(core)
+        # Python files are served by UnoOS, not by the core's POSIX file table.
+        flags.extend(["-DUNOPYTHON_R4_COMPACT=1", "-fbuiltin",
+                      "-DMBED_CONF_PLATFORM_STDIO_MINIMAL_CONSOLE_ONLY=1"])
     if small_radio:
         flags += ["-DUNOPYTHON_DIRECT_WIFI=1", "-DUNOPYTHON_DIRECT_BLE=1"]
     if not args.native_backtrace:
@@ -141,6 +150,15 @@ def main():
         "--build-property", f"compiler.cpp.extra_flags=-DUNOPYTHON_RADIO={PROFILES[args.profile]} {c}",
         "--build-property", f"compiler.c.extra_flags={c}",
         "--build-property", f"compiler.c.elf.extra_flags={link}", sketch)
+    if args.compact_r4 and os.environ.get("GITHUB_ACTIONS") == "true":
+        # Report the linked ARM image, including buffers from the board core.
+        nm = next((tc / "data/packages/arduino/tools").glob("*/*/bin/arm-none-eabi-nm*"), None)
+        elf = next(out.glob("*.elf"), None)
+        if nm and elf:
+            result = subprocess.run([nm, "-S", "--size-sort", "-C", elf],
+                                    capture_output=True, text=True, errors="replace")
+            rows = [s for s in result.stdout.splitlines() if re.match(r"^\w+ \w+ [bBdD] ", s)]
+            print("Largest static RAM symbols (hexadecimal sizes)", *rows[-25:], sep="\n")
     if args.port:
         port = args.port
         if port == "auto":

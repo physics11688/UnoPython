@@ -85,6 +85,14 @@ public:
   static constexpr int STACK_RESERVE=3072;
   explicit UnoVM(UnoIO& io):io(io){reset();}
   void reset();
+#ifdef UNOPYTHON_R4_COMPACT
+  // After reset and until the next run only. The embedding shell owns
+  // these bytes while the VM is idle, never between REPL commands.
+  template<size_t N> char* idleStorage(){
+    static_assert(N<=sizeof(byteArena),"idle storage exceeds byte arena");
+    return reinterpret_cast<char*>(byteArena);
+  }
+#endif
   // Stop servo signals without erasing REPL variables or Wi-Fi state.
   void stopOutputs(){clearServos();stopTone();}
   bool execute(const char* source,bool interactive=false); // only reads source
@@ -140,7 +148,7 @@ private:
     int nativeId() const {return int(raw[0]);} // Only for NATIVE.
     Val():raw{0,0}{} Val(const Val& o):raw{0,0},t(o.t),aux(o.aux){copy(o);}
     double number()const{
-      if(t==NATIVE||t==CLASS)return raw[0];
+      if(t==NATIVE||t==CLASS||t==MOD||t==PIN||t==BUS||t==WLAN)return raw[0];
       if((t==INT||t==BOOL)&&!aux)return integer();
       double x;memcpy(&x,raw,sizeof x);return x;
     }
@@ -226,7 +234,13 @@ private:
     void setBlock(int line){bits=(bits&0x7fffffu)|(uint32_t(line)<<23);}
   };
   static_assert(LONG_SOURCE<=int(Text::RAM) && LONG_LINES<512 && MAXLINE<=256,"packed line range");
-  struct Func { uint16_t name,args[4]; uint8_t argc,owner; uint16_t first,end; };
+  // A declaration already has its block end in the line table. Keep only
+  // its first body line, argument count and optional class in one word.
+  struct Func {
+    uint16_t name,args[4];
+    uint16_t first:9,argc:3,owner:2;
+  };
+  static_assert(sizeof(Func)==12 && LONG_LINES<512,"function metadata");
   enum Flow {NORMAL,BREAK,CONTINUE,RETURN,FAILED};
   struct Result { Flow flow; Val value; };
   struct Frame {Val vars[8]; uint8_t count;};

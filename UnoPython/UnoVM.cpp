@@ -71,36 +71,44 @@ UnoVM::Val* UnoVM::variableSlot(const char* n){
   Val name=str(n);if(err)return nullptr;a[count].slotName=name.s[0];return a+count++;
 }
 bool UnoVM::set(const char* n,Val v){Val* slot=variableSlot(n);if(!slot)return false;*slot=v;return true;}
+template<class... Ids> static constexpr uint8_t methodCount(Ids...){return sizeof...(Ids);}
 UnoVM::Val UnoVM::member(Val v,const char* n){
   // Attributes by owner type and, where a type has several kinds, by kind.
-  struct Names{uint8_t type,kind;const char* words;uint8_t ids[11];};
-  static const Names names[]={
-    {MOD,MACHINE,"Pin ADC DAC PWM Servo I2C SPI UART",{PIN_C,ADC_C,DAC_C,PWM_C,SERVO_C,I2C_C,SPI_C,UART_C}},
-    {MOD,TIME,"sleep sleep_ms ticks_ms ticks_diff ticks_add sync localtime time",{SLEEP,SLEEP_MS,TICKS_MS,TICKS_DIFF,TICKS_ADD,T_SYNC,T_LOCAL,T_TIME}},
-    {MOD,MATRIX,"show pixel fill clear image",{MX_SHOW,MX_PIXEL,MX_FILL,MX_CLEAR,MX_IMAGE}},
-    {MOD,MUSIC,"tone play stop",{MU_TONE,MU_PLAY,MU_STOP}},
-    {MOD,NEOPIXEL,"NeoPixel",{NP_C}},
-    {MOD,SENSOR,"dht11 dht22 distance",{SN_DHT11,SN_DHT22,SN_DISTANCE}},
-    {MOD,NETWORK,"WLAN",{WLAN_C}},
-    {MOD,BLUETOOTH,"BLE",{BLE_C}},
-    {MOD,MATH,"sqrt sin cos tan floor ceil",{M_SQRT,M_SIN,M_COS,M_TAN,M_FLOOR,M_CEIL}},
-    {MOD,WEBSERVER,"Server",{WEB_C}},
-    {MOD,SOCKET,"socket",{S_C}},
-    {MOD,REQUESTS,"get post",{H_GET,H_POST}},
-    {BLEOBJ,0,"active advertise stop_advertising connected read write poll",{BLE_ACTIVE,BLE_ADV,BLE_STOP_ADV,BLE_CONNECTED,BLE_READ,BLE_WRITE,BLE_POLL}},
-    {SERVO,0,"write write_us read read_us detach deinit",{SERVO_WRITE,SERVO_US,SERVO_READ,SERVO_READ_US,SERVO_DETACH,SERVO_DETACH}},
-    {WEB,0,"route run serve_once",{WEB_ROUTE,WEB_RUN,WEB_ONCE}},
-    {SOCK,0,"connect bind listen accept send sendall recv sendto recvfrom close settimeout",{S_CONNECT,S_BIND,S_LISTEN,S_ACCEPT,S_SEND,S_SENDALL,S_RECV,S_SENDTO,S_RECVFROM,S_CLOSE,S_TIMEOUT}},
-    {RESPONSE,0,"read close",{H_READ,H_CLOSE}},
-    {BUS,1,"writeto readfrom writeto_mem readfrom_mem scan",{I_WRITE,I_READ,I_WRITEMEM,I_READMEM,I_SCAN}},
-    {BUS,2,"write read transfer",{SP_WRITE,SP_READ,SP_TRANSFER}},
-    {BUS,3,"write read any",{U_WRITE,U_READ,U_ANY}},
-    {PIN,0,"value on off toggle irq",{P_VALUE,P_ON,P_OFF,P_TOGGLE,P_IRQ}},
-    {PIN,1,"read_u16",{P_READ}},
-    {PIN,2,"duty_u16",{P_DUTY}},
-    {PIN,3,"write write_u16",{DAC_WRITE,DAC_U16}},
-    {WLAN,0,"active connect disconnect isconnected ifconfig start_ap",{W_ACTIVE,W_CONNECT,W_DISCONNECT,W_CONNECTED,W_CONFIG,W_START_AP}},
-  };
+  // Keep each method list exactly as long as its owner needs. The two
+  // tables are generated together so no offsets need manual maintenance.
+#define UNO_MEMBERS(X) \
+    X(MOD,MACHINE,"Pin ADC DAC PWM Servo I2C SPI UART",PIN_C,ADC_C,DAC_C,PWM_C,SERVO_C,I2C_C,SPI_C,UART_C) \
+    X(MOD,TIME,"sleep sleep_ms ticks_ms ticks_diff ticks_add sync localtime time",SLEEP,SLEEP_MS,TICKS_MS,TICKS_DIFF,TICKS_ADD,T_SYNC,T_LOCAL,T_TIME) \
+    X(MOD,MATRIX,"show pixel fill clear image",MX_SHOW,MX_PIXEL,MX_FILL,MX_CLEAR,MX_IMAGE) \
+    X(MOD,MUSIC,"tone play stop",MU_TONE,MU_PLAY,MU_STOP) \
+    X(MOD,NEOPIXEL,"NeoPixel",NP_C) \
+    X(MOD,SENSOR,"dht11 dht22 distance",SN_DHT11,SN_DHT22,SN_DISTANCE) \
+    X(MOD,NETWORK,"WLAN",WLAN_C) \
+    X(MOD,BLUETOOTH,"BLE",BLE_C) \
+    X(MOD,MATH,"sqrt sin cos tan floor ceil",M_SQRT,M_SIN,M_COS,M_TAN,M_FLOOR,M_CEIL) \
+    X(MOD,WEBSERVER,"Server",WEB_C) \
+    X(MOD,SOCKET,"socket",S_C) \
+    X(MOD,REQUESTS,"get post",H_GET,H_POST) \
+    X(BLEOBJ,0,"active advertise stop_advertising connected read write poll",BLE_ACTIVE,BLE_ADV,BLE_STOP_ADV,BLE_CONNECTED,BLE_READ,BLE_WRITE,BLE_POLL) \
+    X(SERVO,0,"write write_us read read_us detach deinit",SERVO_WRITE,SERVO_US,SERVO_READ,SERVO_READ_US,SERVO_DETACH,SERVO_DETACH) \
+    X(WEB,0,"route run serve_once",WEB_ROUTE,WEB_RUN,WEB_ONCE) \
+    X(SOCK,0,"connect bind listen accept send sendall recv sendto recvfrom close settimeout",S_CONNECT,S_BIND,S_LISTEN,S_ACCEPT,S_SEND,S_SENDALL,S_RECV,S_SENDTO,S_RECVFROM,S_CLOSE,S_TIMEOUT) \
+    X(RESPONSE,0,"read close",H_READ,H_CLOSE) \
+    X(BUS,1,"writeto readfrom writeto_mem readfrom_mem scan",I_WRITE,I_READ,I_WRITEMEM,I_READMEM,I_SCAN) \
+    X(BUS,2,"write read transfer",SP_WRITE,SP_READ,SP_TRANSFER) \
+    X(BUS,3,"write read any",U_WRITE,U_READ,U_ANY) \
+    X(PIN,0,"value on off toggle irq",P_VALUE,P_ON,P_OFF,P_TOGGLE,P_IRQ) \
+    X(PIN,1,"read_u16",P_READ) \
+    X(PIN,2,"duty_u16",P_DUTY) \
+    X(PIN,3,"write write_u16",DAC_WRITE,DAC_U16) \
+    X(WLAN,0,"active connect disconnect isconnected ifconfig start_ap",W_ACTIVE,W_CONNECT,W_DISCONNECT,W_CONNECTED,W_CONFIG,W_START_AP)
+#define UNO_NAMES(t,k,w,...) w,
+  static const char* const names[]={UNO_MEMBERS(UNO_NAMES)};
+#undef UNO_NAMES
+#define UNO_IDS(t,k,w,...) t,k,methodCount(__VA_ARGS__),__VA_ARGS__,
+  static const uint8_t methods[]={UNO_MEMBERS(UNO_IDS)};
+#undef UNO_IDS
+#undef UNO_MEMBERS
   if(v.t==INSTANCE||v.t==CLASS)return objectMember(v,n);
   if(v.t==LIST||v.t==DICT)return collectionMember(v,n);
   if((v.t==BYTES&&!strcmp(n,"decode"))||(v.t==STR&&!strcmp(n,"encode"))){Val r=v;r.aux=1;return r;}
@@ -111,17 +119,23 @@ UnoVM::Val UnoVM::member(Val v,const char* n){
     if(v.t==RESPONSE&&!strcmp(n,"status_code"))return intVal(nets[k].status);
   }
   if(v.t==MOD){
-    if(v.number()==MATH){if(!strcmp(n,"pi"))return val(FLOAT,3.14159265358979323846);if(!strcmp(n,"e"))return val(FLOAT,2.71828182845904523536);}
-    if(v.number()==NETWORK)if(int at=position(n,"STA_IF AP_IF"))return intVal(at-1);
-    if(v.number()==SOCKET)if(int at=position(n,"SOCK_STREAM AF_INET SOCK_DGRAM"))return intVal(at==1?1:2);
+    if(v.integer()==MATH){if(!strcmp(n,"pi"))return val(FLOAT,3.14159265358979323846);if(!strcmp(n,"e"))return val(FLOAT,2.71828182845904523536);}
+    if(v.integer()==NETWORK)if(int at=position(n,"STA_IF AP_IF"))return intVal(at-1);
+    if(v.integer()==SOCKET)if(int at=position(n,"SOCK_STREAM AF_INET SOCK_DGRAM"))return intVal(at==1?1:2);
   }
   if(v.t==NATIVE&&v.nativeId()==PIN_C)if(int at=position(n,"IN OUT PULL_UP IRQ_RISING IRQ_FALLING"))return intVal(at>3?at-3:at-1);
-  const int kind=v.t==PIN?v.aux:v.t==MOD||v.t==BUS?(int)v.number():0;
-  for(const Names& row:names)if(row.type==v.t&&row.kind==kind){
-    int at=position(n,row.words);if(!at)break;
-    Val r=intVal(row.ids[at-1],NATIVE);
+  const int kind=v.t==PIN?v.aux:v.t==MOD||v.t==BUS?v.integer():0;
+  const uint8_t* row=methods;
+  for(const char* words:names){
+    const uint8_t* ids=row+3;
+    if(row[0]!=v.t||row[1]!=kind){
+      row=ids+row[2];
+      continue;
+    }
+    int at=position(n,words);if(!at||at>row[2])break;
+    Val r=intVal(ids[at-1],NATIVE);
     if(oneOf(v.t,1UL<<SOCK|1UL<<RESPONSE|1UL<<SERVO|1UL<<WEB))r.setTag(v.tag());
-    if(oneOf(v.t,1UL<<BUS|1UL<<PIN|1UL<<WLAN))r.aux=(uint8_t)v.number();
+    if(oneOf(v.t,1UL<<BUS|1UL<<PIN|1UL<<WLAN))r.aux=(uint8_t)v.integer();
     return r;
   }
   return failed("unknown attribute");
@@ -166,9 +180,9 @@ case M_FLOOR:y=floor(x);break;case M_CEIL:y=0-floor(-x);break;}bool integer=id==
   if(id==SUM_C){if(n!=1||a[0].t!=LIST)return failed("sum expects a list");Val total=intVal(0);Parser q(*this,"");for(int cell=a[0].col()->head;cell!=CELL_END&&!err;cell=cells[cell].nextCell){const Val& item=cells[cell];if(!numeric(item))return failed("sum expects numeric items");total=q.calc(total,item,"+");}return total;}
   if(id==PRINT){for(int i=0;i<n;i++){if(i)io.text(" ");show(a[i]);}io.text("\n");return val();}
   if(id==INT_C||id==FLOAT_C||id==BOOL_C||id==ABS_C||id==LEN_C){if(n!=1)return failed("expected one argument");if(id==BOOL_C)return boolVal(truth(a[0]));if(id==LEN_C){int len=length(a[0]);if(len>=0)return intVal(len);return failed("len expects a sequence or dictionary");}double x=0;if(a[0].t==STR&&(id==INT_C||id==FLOAT_C)){const char* p=cstr(a[0]);while(isspace((unsigned char)*p))p++;const char* start=p;if(*p=='+'||*p=='-')p++;bool digits=false;while(isdigit((unsigned char)*p)){digits=true;p++;}if(id==FLOAT_C&&*p=='.'){p++;while(isdigit((unsigned char)*p)){digits=true;p++;}}if(!digits)return failed("invalid numeric string");if(id==FLOAT_C&&(*p=='e'||*p=='E')){p++;if(*p=='+'||*p=='-')p++;if(!isdigit((unsigned char)*p))return failed("invalid numeric string");while(isdigit((unsigned char)*p))p++;}while(isspace((unsigned char)*p))p++;if(*p)return failed("invalid numeric string");x=decimal(start);if(!isfinite(x))return failed("numeric string out of range");}else if(!numeric(a[0]))return failed("expected number");else x=a[0].number();if(id==FLOAT_C)return val(FLOAT,x);if(id==ABS_C){x=fabs(x);if(a[0].t!=FLOAT&&x>2147483647.0)return failed("integer overflow");return val(a[0].t==FLOAT?FLOAT:INT,x);}x=trunc(x);if(x<-2147483648.0||x>2147483647.0)return failed("integer overflow");return val(INT,x);}
-  if(id==DAC_C){if(n!=1||((a[0].t!=PIN||a[0].aux!=0)&&!whole(a[0]))||a[0].number()!=14)return failed("DAC requires A0 (14)");Val r=val(PIN,14);r.aux=3;return r;}
+  if(id==DAC_C){if(n!=1||((a[0].t!=PIN||a[0].aux!=0)&&!whole(a[0]))||a[0].integer()!=14)return failed("DAC requires A0 (14)");Val r=intVal(14,PIN);r.aux=3;return r;}
   if(id==DAC_WRITE||id==DAC_U16){int top=id==DAC_WRITE?4095:65535;if(n!=1||!whole(a[0])||a[0].integer()<0||a[0].integer()>top)return failed("invalid DAC value");uint32_t value=(uint32_t)a[0].integer();if(id==DAC_U16)value=(value*4095UL+32767UL)/65535UL;io.dac(f.aux,(int)value);return val();}
-  if(id==PIN_C||id==ADC_C||id==PWM_C){if(n<1||n>(id==PIN_C?3:1))return failed("invalid constructor arguments");if(a[0].t!=PIN&&!whole(a[0]))return failed("expected pin number");double pin=a[0].number();if(pin<0||pin>19)return failed("pin must be 0..19 (A0..A5 = 14..19)");if(servoPinBusy((int)pin)&&(id!=PIN_C||n>1))return failed("pin is in use by Servo");if(id==ADC_C&&(pin<14||pin>19))return failed("ADC requires A0..A5 (14..19)");if(id==PWM_C&&!(pin==3||pin==5||pin==6||pin==9||pin==10||pin==11))return failed("not a PWM pin");Val r=val(PIN,pin);r.aux=id==ADC_C?1:id==PWM_C?2:0;if(id==PIN_C&&n>=2){if(!whole(a[1])||(a[1].integer()!=0&&a[1].integer()!=1))return failed("invalid Pin mode");int mode=(int)a[1].integer();if(n==3){if(mode!=0||!whole(a[2])||a[2].integer()!=2)return failed("only Pin.PULL_UP on input supported");mode=2;}io.mode(pin,mode);}if(id==PWM_C)io.mode(pin,1);return r;}
+  if(id==PIN_C||id==ADC_C||id==PWM_C){if(n<1||n>(id==PIN_C?3:1))return failed("invalid constructor arguments");if(a[0].t!=PIN&&!whole(a[0]))return failed("expected pin number");int pin=a[0].integer();if(pin<0||pin>19)return failed("pin must be 0..19 (A0..A5 = 14..19)");if(servoPinBusy((int)pin)&&(id!=PIN_C||n>1))return failed("pin is in use by Servo");if(id==ADC_C&&(pin<14||pin>19))return failed("ADC requires A0..A5 (14..19)");if(id==PWM_C&&!(pin==3||pin==5||pin==6||pin==9||pin==10||pin==11))return failed("not a PWM pin");Val r=intVal(pin,PIN);r.aux=id==ADC_C?1:id==PWM_C?2:0;if(id==PIN_C&&n>=2){if(!whole(a[1])||(a[1].integer()!=0&&a[1].integer()!=1))return failed("invalid Pin mode");int mode=(int)a[1].integer();if(n==3){if(mode!=0||!whole(a[2])||a[2].integer()!=2)return failed("only Pin.PULL_UP on input supported");mode=2;}io.mode(pin,mode);}if(id==PWM_C)io.mode(pin,1);return r;}
   if((id==P_VALUE||id==P_ON||id==P_OFF||id==P_TOGGLE||id==P_READ||id==P_DUTY||id==P_IRQ)&&servoPinBusy(f.aux))return failed("pin is in use by Servo");
   if(id==P_VALUE){if(n==0)return intVal(io.read(f.aux)!=0);if(n==1&&numeric(a[0])){io.write(f.aux,truth(a[0]));return val();}}
   if((id==P_ON||id==P_OFF||id==P_TOGGLE)&&n==0){io.write(f.aux,id==P_ON?1:id==P_OFF?0:!io.read(f.aux));return val();}
@@ -182,7 +196,7 @@ case M_FLOOR:y=floor(x);break;case M_CEIL:y=0-floor(-x);break;}bool integer=id==
   if(id==TICKS_MS&&n==0)return intVal(io.ticks()&0x3fffffffUL);
   if(bleActive&&id>=W_ACTIVE&&id<=W_CONFIG)return failed("disable BLE before using Wi-Fi");
   if(bleActive&&id==W_START_AP)return failed("disable BLE before using Wi-Fi");
-  if(id==WLAN_C&&n==1&&whole(a[0])&&(a[0].number()==0||a[0].number()==1))return val(WLAN,a[0].number());
+  if(id==WLAN_C&&n==1&&whole(a[0])&&(a[0].integer()==0||a[0].integer()==1))return intVal(a[0].integer(),WLAN);
   if(webRunning&&(id==W_CONNECT||id==W_DISCONNECT||id==W_START_AP||(id==W_ACTIVE&&n)))return failed("cannot reconfigure Wi-Fi inside web handler");
   if(id==W_ACTIVE){bool& enabled=f.aux?apActive:stationActive;if(n==0)return boolVal(enabled);if(n==1&&numeric(a[0])){enabled=truth(a[0]);if(!enabled){if(f.aux&&io.wifiAPRunning()){closeAll();io.wifiStopAP();}else if(!f.aux&&!io.wifiAPRunning()){closeAll();io.wifiDisconnect();}}return val();}}
   if(id==W_CONNECT&&(!n||((n==1||n==2)&&a[0].t==STR&&(n==1||a[1].t==STR)))){if(f.aux||!stationActive)return failed("connect requires active STA_IF");char ownName[33],ownPass[64];if(!n&&!io.wifiSaved(ownName,ownPass))return failed("no saved Wi-Fi settings");const char* ssid=n?cstr(a[0]):ownName;const char* pass=n==2?cstr(a[1]):n?"":ownPass;if(!*ssid||strlen(ssid)>32||strlen(pass)>63||strpbrk(ssid,"\r\n")||strpbrk(pass,"\r\n"))return failed("invalid Wi-Fi credentials");closeAll();if(io.wifiAPRunning())io.wifiStopAP();apActive=false;if(!io.wifiConnect(ssid,pass))fail("Wi-Fi connection failed");return val();}
@@ -248,7 +262,7 @@ UnoVM::Val UnoVM::Parser::atom(bool e){ws(p);Val v=val();if(*p=='['){++p;if(hasC
 // (host, port) is an address. Three or more items, such as a colour, make a list.
 __attribute__((noinline)) void UnoVM::Parser::tuple(Val& v,bool e){
   Val item=expr(e);bool more=symbol(p,",")&&(ws(p),*p!=')');
-  if(!more){if(e&&!m.err){if(v.t!=STR||!m.whole(item)||item.number()<0||item.number()>65535)m.fail("only (host, port) tuples supported");else v=m.address(m.cstr(v),(int)item.number());}return;}
+  if(!more){if(e&&!m.err){if(v.t!=STR||!m.whole(item)||item.integer()<0||item.integer()>65535)m.fail("only (host, port) tuples supported");else v=m.address(m.cstr(v),(int)item.integer());}return;}
   Val list;if(e&&!m.err){list=m.newCollection(LIST);if(!m.err)m.addItem(list,v,val());if(!m.err)m.addItem(list,item,val());}
   do{item=expr(e);if(e&&!m.err)m.addItem(list,item,val());ws(p);if(!symbol(p,","))break;ws(p);}while(!m.err&&*p!=')');
   v=list;
@@ -328,7 +342,13 @@ __attribute__((noinline)) bool UnoVM::execute(const char* text,bool interactive)
 }
 __attribute__((noinline)) bool UnoVM::execute(const Text& text,Line* table,int entries,size_t limit,bool interactive){lines=table;source=text;size_t total=0;for(int i=0;i<text.count;i++)total+=Text::length(text.parts[i]);lineCount=0;io.beginRun();clearIRQ();webId=0;routeCount=0;funcCount=classCount=0;compactStrings();stringPeak=used;bytePeak=byteHigh;cellPeak=cellCount;if(++runGeneration==0)++runGeneration;webRunning=false;err=nullptr;errLine=0;currentLine=0;exprDepth=blockDepth=0;frameCount=funcCount=0;if(total>=limit)return fail("source too large");if(!prepare(entries)||!lineCount){lines=nullptr;lineCount=0;return !err;}Result r=run(0,lineCount,0,interactive);if(!err&&r.flow!=NORMAL)fail("break/continue/return outside appropriate block");clearIRQ();if(err&&errKind==E_INTERRUPT)stopOutputs();webId=0;routeCount=0;collect();lines=nullptr;lineCount=0;return !err;}
 UnoVM::Result UnoVM::run(int first,int last,int indent,bool interactive){if(++blockDepth>12){--blockDepth;return failure("block nesting limit");}if(io.stackLow()){--blockDepth;return failure("not enough memory for this nesting");}Result r={NORMAL,val()};for(int i=first;i<last&&!err;){currentLine=i;if(io.interrupted()){fail("KeyboardInterrupt");break;}dispatchIRQ();if(err)break;if(lines[i].indent()!=indent){fail("unexpected indentation");break;}r=statement(i,last,indent,interactive);if(r.flow!=NORMAL)break;maybeCompactStrings();}--blockDepth;if(err)r.flow=FAILED;return r;}
-UnoVM::Val UnoVM::functionCall(int index,Val* a,int n){if(index>=funcCount)return failed("function is only valid in its source run");Func& f=funcs[index];if(f.owner&&(n<1||!instanceOf(a[0],f.owner-1)))return failed("method requires an instance of its class");if(n!=f.argc)return failed("wrong number of function arguments");if(frameCount>=3)return failed("function call depth limit");int saved=currentLine;Frame& frame=frames[frameCount++];frame.count=0;for(int i=0;i<n;i++)set(strings+f.args[i],a[i]);Result r=run(f.first,f.end,lines[f.first].indent(),false);for(auto& g:frame.vars)g=val();frame.count=0;frameCount--;currentLine=saved;if(r.flow==BREAK||r.flow==CONTINUE)fail("loop control outside loop");return r.flow==RETURN?r.value:val();}
+UnoVM::Val UnoVM::functionCall(int index,Val* a,int n){if(index>=funcCount)return failed("function is only valid in its source run");Func& f=funcs[index];if(f.owner&&(n<1||!instanceOf(a[0],f.owner-1)))return failed("method requires an instance of its class");if(n!=f.argc)return failed("wrong number of function arguments");if(frameCount>=3)return failed("function call depth limit");int saved=currentLine;Frame& frame=frames[frameCount++];
+  // Parameter names were interned and checked for duplicates at definition.
+  frame.count=n;
+  for(int i=0;i<n;i++){frame.vars[i].slotName=f.args[i];frame.vars[i]=a[i];}
+  Result r=run(f.first,lines[f.first-1].block(),lines[f.first].indent(),false);
+  while(frame.count)frame.vars[--frame.count]=val();
+  frameCount--;currentLine=saved;if(r.flow==BREAK||r.flow==CONTINUE)fail("loop control outside loop");return r.flow==RETURN?r.value:val();}
 UnoVM::Result UnoVM::statement(int& i,int last,int indent,bool interactive){const int start=i++;const char* p=lineText(start);ws(p);Result ok={NORMAL,val()};
   auto body=[&](int head,int& stop)->bool{stop=blockEnd(head+1,indent);if(stop==head+1||stop>last)return fail("expected indented block");return true;};
   if(*p=='c'&&word(p,"class"))return classStatement(i,last,indent,p);
@@ -339,8 +359,8 @@ UnoVM::Result UnoVM::statement(int& i,int last,int indent,bool interactive){cons
   if(*p=='f'&&word(p,"for")){char name[24];if(!identifier(p,name,sizeof(name))||!word(p,"in") )return failure("expected for name in iterable:");const char* saved=p;if(!word(p,"range")||!symbol(p,"(")){p=saved;Parser q(*this,p);Val iterable=q.expr();if(!err&&!colon(q.p))fail("expected :");if(err)return failure();if(length(iterable)<0)return failure("for expects an iterable");int stop;if(!body(start,stop))return failure();i=stop;int initial=length(iterable);Val* loopVar=nullptr;for(int j=0;j<length(iterable);j++){maybeCompactStrings(&iterable);currentLine=start;if(io.interrupted())return failure("KeyboardInterrupt");if(iterable.t==DICT&&iterable.col()->len!=initial)return failure("dictionary changed size during iteration");Val item=(iterable.t==LIST||iterable.t==DICT)?iterationItem(iterable,j):index(iterable,j);if(err)return failure();if(!loopVar)loopVar=variableSlot(name);if(!loopVar)return failure();*loopVar=item;Result r=run(start+1,stop,lines[start+1].indent(),false);if(r.flow==BREAK)break;if(r.flow==RETURN||r.flow==FAILED)return r;if(iterable.t==DICT&&iterable.col()->len!=initial)return failure("dictionary changed size during iteration");}return ok;}Parser q(*this,p);Val a[3];int n=0;do{if(n==3)return failure("range expects 1..3 arguments");a[n++]=q.expr();}while(!err&&symbol(q.p,","));if(err)return failure();if(!symbol(q.p,")")||!colon(q.p))return failure("expected ): after range");for(int j=0;j<n;j++)if(!whole(a[j]))return failure("range expects integers");int64_t x=n==1?0:a[0].integer(),limit=a[n==1?0:1].integer(),step=n==3?a[2].integer():1;if(!step)return failure("range step cannot be zero");int stop;if(!body(start,stop))return failure();i=stop;Val* loopVar=nullptr;for(;step>0?x<limit:x>limit;x+=step){maybeCompactStrings();currentLine=start;if(io.interrupted())return failure("KeyboardInterrupt");if(!loopVar)loopVar=variableSlot(name);if(!loopVar)return failure();*loopVar=intVal((int32_t)x);Result r=run(start+1,stop,lines[start+1].indent(),false);if(r.flow==BREAK)break;if(r.flow==RETURN||r.flow==FAILED)return r;}return ok;}
   if(*p=='d'&&word(p,"def")){if(indent||frameCount)return failure("only top-level def supported");return defineFunction(start,last,indent,p,0,i)?ok:failure();}
   if(*p=='b'&&word(p,"break")){if(!end(p))return failure("unexpected text after break");return {BREAK,val()};}if(*p=='c'&&word(p,"continue")){if(!end(p))return failure("unexpected text after continue");return {CONTINUE,val()};}if(*p=='r'&&word(p,"return")){if(!frameCount)return failure("return outside function");if(end(p))return {RETURN,val()};Parser q(*this,p);Val v=q.expr();if(!err&&!end(q.p))fail("unexpected text after return");return {err?FAILED:RETURN,v};}if(*p=='p'&&word(p,"pass")){if(!end(p))return failure("unexpected text after pass");return ok;}
-  if(*p=='i'&&word(p,"import")){char n[24];if(!identifier(p,n,sizeof(n)))return failure("expected module name");int mod=module(n);if(!mod)return failure("unknown module");char alias[24];strcpy(alias,n);if(word(p,"as")&&!identifier(p,alias,sizeof(alias)))return failure("expected import alias");if(!end(p))return failure("only single module import supported");return set(alias,val(MOD,mod))?ok:failure();}
-  if(*p=='f'&&word(p,"from")){char n[24],name[24];if(!identifier(p,n,sizeof(n))||!word(p,"import"))return failure("expected from module import name");int mod=module(n);if(!mod)return failure("unknown module");do{if(!identifier(p,name,sizeof(name)))return failure("expected imported name");Val v=member(val(MOD,mod),name);char alias[24];strcpy(alias,name);if(word(p,"as")&&!identifier(p,alias,sizeof(alias)))return failure("expected import alias");if(err||!set(alias,v))return failure();}while(symbol(p,","));if(!end(p))return failure("unexpected import syntax");return ok;}
+  if(*p=='i'&&word(p,"import")){char n[24];if(!identifier(p,n,sizeof(n)))return failure("expected module name");int mod=module(n);if(!mod)return failure("unknown module");char alias[24];strcpy(alias,n);if(word(p,"as")&&!identifier(p,alias,sizeof(alias)))return failure("expected import alias");if(!end(p))return failure("only single module import supported");return set(alias,intVal(mod,MOD))?ok:failure();}
+  if(*p=='f'&&word(p,"from")){char n[24],name[24];if(!identifier(p,n,sizeof(n))||!word(p,"import"))return failure("expected from module import name");int mod=module(n);if(!mod)return failure("unknown module");do{if(!identifier(p,name,sizeof(name)))return failure("expected imported name");Val v=member(intVal(mod,MOD),name);char alias[24];strcpy(alias,name);if(word(p,"as")&&!identifier(p,alias,sizeof(alias)))return failure("expected import alias");if(err||!set(alias,v))return failure();}while(symbol(p,","));if(!end(p))return failure("unexpected import syntax");return ok;}
   const char* a=p;char name[24];if(identifier(a,name,sizeof(name))){ws(a);if(*a=='.'){
  const char* after=a+1;char attr[24];if(identifier(after,attr,sizeof attr)){ws(after);char op=0;if(*after=='='&&after[1]!='='){op='=';after++;}else if(*after&&after[1]=='='&&strchr("+-*/%",*after)){op=*after;after+=2;}if(op){
   Parser rhs(*this,after);Val v=rhs.expr();if(!err&&!end(rhs.p))fail("unexpected text after attribute assignment");if(err)return failure();Val target;if(!get(name,target))return failure("unknown name");
