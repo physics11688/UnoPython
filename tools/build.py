@@ -63,6 +63,7 @@ def main():
     parser.add_argument("--toolchain", type=Path, default=ROOT / "build/arduino-toolchain")
     parser.add_argument("--output", type=Path, default=ROOT / "build/firmware")
     parser.add_argument("--sketch", type=Path, default=ROOT / "UnoPython", help="sketch directory; for firmware that embeds the interpreter")
+    parser.add_argument("--compact-r4", action="store_true", help="UNO R4 WiFi bridge, IIC1 controller and direct radio only")
     parser.add_argument("--no-lto", action="store_true", help="use normal compiler linking")
     parser.add_argument("--official-radio", action="store_true", help="use the larger WiFiS3 and ArduinoBLE libraries for Wi-Fi and BLE")
     parser.add_argument("--direct-radio", action="store_true", help=argparse.SUPPRESS)  # now the default
@@ -71,6 +72,8 @@ def main():
     parser.add_argument("--port", help="upload to this port: COM5, /dev/cu.usbmodem..., /dev/ttyACM0, or auto")
     args = parser.parse_args()
     small_radio = not args.official_radio
+    if args.compact_r4 and not small_radio:
+        parser.error("--compact-r4 requires the direct radio backend")
     sketch = args.sketch.resolve()
     if not (sketch / f"{sketch.name}.ino").is_file():
         parser.error(f"no sketch at {sketch}")
@@ -122,6 +125,10 @@ def main():
     patch_core(core)
 
     flags = []
+    if args.compact_r4:
+        import r4_profile
+        r4_profile.install(core)
+        flags.extend(["-DUNOPYTHON_R4_COMPACT=1", "-fbuiltin"])
     if small_radio:
         flags += ["-DUNOPYTHON_DIRECT_WIFI=1", "-DUNOPYTHON_DIRECT_BLE=1"]
     if not args.native_backtrace:

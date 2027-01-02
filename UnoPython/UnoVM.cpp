@@ -248,7 +248,7 @@ UnoVM::Val UnoVM::Parser::atom(bool e){ws(p);Val v=val();if(*p=='['){++p;if(hasC
 // (host, port) is an address. Three or more items, such as a colour, make a list.
 __attribute__((noinline)) void UnoVM::Parser::tuple(Val& v,bool e){
   Val item=expr(e);bool more=symbol(p,",")&&(ws(p),*p!=')');
-  if(!more){if(e&&!m.err){if(v.t!=STR||!m.whole(item)||item.number()<0||item.number()>65535)m.fail("only (host, port) tuples supported");else v=m.address(m.cstr(v),(int)item.number());}return;}
+  if(!more){if(e&&!m.err){if(v.t!=STR||!m.whole(item)||item.integer()<0||item.integer()>65535)m.fail("only (host, port) tuples supported");else v=m.address(m.cstr(v),(int)item.integer());}return;}
   Val list;if(e&&!m.err){list=m.newCollection(LIST);if(!m.err)m.addItem(list,v,val());if(!m.err)m.addItem(list,item,val());}
   do{item=expr(e);if(e&&!m.err)m.addItem(list,item,val());ws(p);if(!symbol(p,","))break;ws(p);}while(!m.err&&*p!=')');
   v=list;
