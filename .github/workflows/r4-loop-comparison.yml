@@ -1,0 +1,49 @@
+name: UNO R4 loop comparison
+on:
+  push:
+    branches: [codex/r4-loop-comparison]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: physics11688/UnoOS
+          ref: b3825d8d7bb655e3d5f74c5d4a939a2212319154
+          path: os
+          persist-credentials: false
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: "1.x"
+      - name: Compare both firmwares for arduino:renesas_uno:unor4wifi
+        shell: bash
+        run: |
+          set -euo pipefail
+          for mode in base loop; do
+            opts=()
+            if [[ "$mode" == loop ]]; then opts+=(--while-bytecode); fi
+            python3 os/tools/build_integrated.py --unopython "$PWD" --output "$RUNNER_TEMP/os-$mode" "${opts[@]}" 2>&1 | tee "os-$mode.log"
+            python3 tools/build.py --output "$RUNNER_TEMP/vm-$mode" "${opts[@]}" 2>&1 | tee "vm-$mode.log"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, re
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as summary:
+              for target in ("os", "vm"):
+                  sizes = []
+                  for mode in ("base","loop"):
+                      log = Path(f"{target}-{mode}.log").read_text()
+                      sizes.append([int(re.findall(pattern, log)[-1]) for pattern in
+                                    (r"Sketch uses (\d+) bytes",r"Global variables use (\d+) bytes")])
+                  delta = [b-a for a,b in zip(*sizes)]
+                  line = f"{target} [flash, static RAM] base {sizes[0]} loop {sizes[1]} delta {delta} bytes"
+                  print(line)
+                  print(line, file=summary)
+          PY
