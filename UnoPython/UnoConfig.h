@@ -25,7 +25,7 @@
 #define UNOPYTHON_DIRECT_BLE 0
 #endif
 
-// Experimental loop condition bytecode. Keep the shipping interpreter unchanged
+// Experimental loop condition and body bytecode. Keep the shipping interpreter unchanged
 // until flash, stack headroom and timings have been checked on the UNO R4.
 #ifndef UNOPYTHON_WHILE_BYTECODE
 #define UNOPYTHON_WHILE_BYTECODE 0

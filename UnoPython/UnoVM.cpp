@@ -312,67 +312,38 @@ __attribute__((noinline)) bool UnoVM::execute(const char* text,bool interactive)
  return execute({text,nullptr,&whole,1},table,MAXLINES,SOURCE,interactive);
 }
 __attribute__((noinline)) bool UnoVM::execute(const Text& text,Line* table,int entries,size_t limit,bool interactive){lines=table;source=text;size_t total=0;for(int i=0;i<text.count;i++)total+=Text::length(text.parts[i]);lineCount=0;io.beginRun();clearIRQ();webId=0;routeCount=0;funcCount=classCount=0;compactStrings();stringPeak=used;bytePeak=byteHigh;cellPeak=cellCount;if(++runGeneration==0)++runGeneration;webRunning=false;err=nullptr;errLine=0;currentLine=0;exprDepth=blockDepth=0;frameCount=funcCount=0;if(total>=limit)return fail("source too large");if(!prepare(entries)||!lineCount){lines=nullptr;lineCount=0;return !err;}Result r=run(0,lineCount,0,interactive);if(!err&&r.flow!=NORMAL)fail("break/continue/return outside appropriate block");clearIRQ();if(err&&errKind==E_INTERRUPT)stopOutputs();webId=0;routeCount=0;collect();lines=nullptr;lineCount=0;return !err;}
+
 #if UNOPYTHON_WHILE_BYTECODE
-// Emit only after the ordinary parser has validated and evaluated the first
-// iteration. A miss has no side effects. Slots in the current scope are stable
-// for the loop's lifetime; a global seen from a function could be shadowed.
-__attribute__((noinline)) void UnoVM::compileWhile(const char* p, WhileCode& code){
-  char name[24];
-  if(!identifier(p,name,sizeof(name)) || !strcmp(name,"True") ||
-     !strcmp(name,"False") || !strcmp(name,"None") || !strcmp(name,"not"))return;
-
-  WhileCode::Op op;
-  if(symbol(p,"<="))op=WhileCode::Le;
-  else if(symbol(p,">="))op=WhileCode::Ge;
-  else if(symbol(p,"=="))op=WhileCode::Eq;
-  else if(symbol(p,"!="))op=WhileCode::Ne;
-  else if(symbol(p,"<"))op=WhileCode::Lt;
-  else if(symbol(p,">"))op=WhileCode::Gt;
-  else return;
-  ws(p);
-  if(*p<'0'||*p>'9')return;
-  uint32_t limit=0;
-  do{
-    unsigned digit=*p++-'0';
-    if(limit>(2147483647u-digit)/10u)return;
-    limit=limit*10+digit;
-  }while(*p>='0'&&*p<='9');
-  if(!colon(p))return;
-
-  const Val* slots=frameCount?frames[frameCount-1].vars:globals;
-  int count=frameCount?frames[frameCount-1].count:globalCount;
-  for(int i=count-1;i>=0;--i){
-    if(!sameName(name,strings+slots[i].slotName))continue;
-    if(!whole(slots[i]))return;
-    code.slot=uint8_t(i);
-    code.limit=int32_t(limit);
-    code.op=op;
-    return;
-  }
-}
-
-// One fused instruction: load a slot, compare with a signed immediate and
-// branch. On a type change the caller retries this iteration with the parser.
-bool UnoVM::evalWhile(WhileCode& code,bool& take){
-  const Val& v=(frameCount?frames[frameCount-1].vars:globals)[code.slot];
-  if(!whole(v)){code.op=WhileCode::Parse;return false;}
-  if(!enterExpr()){take=false;return true;}
-  const int32_t n=v.integer();
-  switch(code.op){
-    case WhileCode::Lt:take=n<code.limit;break;
-    case WhileCode::Le:take=n<=code.limit;break;
-    case WhileCode::Gt:take=n>code.limit;break;
-    case WhileCode::Ge:take=n>=code.limit;break;
-    case WhileCode::Eq:take=n==code.limit;break;
-    case WhileCode::Ne:take=n!=code.limit;break;
-    case WhileCode::Parse:take=false;break;
-  }
-  --exprDepth;
-  return true;
-}
+UnoVM::Result UnoVM::run(int first,int last,int indent,bool interactive,const LoopBody* compiled){
+#else
+UnoVM::Result UnoVM::run(int first,int last,int indent,bool interactive){
 #endif
-
-UnoVM::Result UnoVM::run(int first,int last,int indent,bool interactive){if(++blockDepth>12){--blockDepth;return failure("block nesting limit");}if(io.stackLow()){--blockDepth;return failure("not enough memory for this nesting");}Result r={NORMAL,val()};for(int i=first;i<last&&!err;){currentLine=i;if(io.interrupted()){fail("KeyboardInterrupt");break;}dispatchIRQ();if(err)break;if(lines[i].indent()!=indent){fail("unexpected indentation");break;}r=statement(i,last,indent,interactive);if(r.flow!=NORMAL)break;maybeCompactStrings();}--blockDepth;if(err)r.flow=FAILED;return r;}
+  if(++blockDepth>12){--blockDepth;return failure("block nesting limit");}
+  if(io.stackLow()){--blockDepth;return failure("not enough memory for this nesting");}
+  Result r={NORMAL,val()};
+  for(int i=first;i<last&&!err;){
+    currentLine=i;
+    if(io.interrupted()){fail("KeyboardInterrupt");break;}
+    dispatchIRQ();
+    if(err)break;
+    if(lines[i].indent()!=indent){fail("unexpected indentation");break;}
+#if UNOPYTHON_WHILE_BYTECODE
+    const BodyOp* op=compiled?&compiled->ops[i-first]:nullptr;
+    if(op&&op->kind!=BodyOp::Parse&&executeOp(*op,r)){
+      ++i;
+      if(err)break;
+    }else
+#endif
+    {
+      r=statement(i,last,indent,interactive);
+    }
+    if(r.flow!=NORMAL)break;
+    maybeCompactStrings();
+  }
+  --blockDepth;
+  if(err)r.flow=FAILED;
+  return r;
+}
 UnoVM::Val UnoVM::functionCall(int index,Val* a,int n){if(index>=funcCount)return failed("function is only valid in its source run");Func& f=funcs[index];if(f.owner&&(n<1||!instanceOf(a[0],f.owner-1)))return failed("method requires an instance of its class");if(n!=f.argc)return failed("wrong number of function arguments");if(frameCount>=3)return failed("function call depth limit");int saved=currentLine;Frame& frame=frames[frameCount++];frame.count=0;for(int i=0;i<n;i++)set(strings+f.args[i],a[i]);Result r=run(f.first,f.end,lines[f.first].indent(),false);for(auto& g:frame.vars)g=val();frame.count=0;frameCount--;currentLine=saved;if(r.flow==BREAK||r.flow==CONTINUE)fail("loop control outside loop");return r.flow==RETURN?r.value:val();}
 UnoVM::Result UnoVM::statement(int& i,int last,int indent,bool interactive){const int start=i++;const char* p=lineText(start);ws(p);Result ok={NORMAL,val()};
   auto body=[&](int head,int& stop)->bool{stop=blockEnd(head+1,indent);if(stop==head+1||stop>last)return fail("expected indented block");return true;};
@@ -386,6 +357,8 @@ UnoVM::Result UnoVM::statement(int& i,int last,int indent,bool interactive){cons
     i=stop;
 #if UNOPYTHON_WHILE_BYTECODE
     WhileCode code;
+    LoopBody compiled;
+    LoopBody* active=nullptr;
     bool first=true;
 #endif
     while(!err){
@@ -404,11 +377,24 @@ UnoVM::Result UnoVM::statement(int& i,int last,int indent,bool interactive){cons
         take=truth(v);
 #if UNOPYTHON_WHILE_BYTECODE
         if(first&&take)compileWhile(p,code);
-        first=false;
 #endif
       }
       if(!take)break;
+#if UNOPYTHON_WHILE_BYTECODE
+      Result r=run(start+1,stop,lines[start+1].indent(),false,active);
+      if(first&&(r.flow==NORMAL||r.flow==CONTINUE)&&stop-start-1<=LoopBody::Capacity){
+        bool flat=true;
+        for(int j=start+2;j<stop;j++)
+          if(lines[j].indent()!=lines[start+1].indent())flat=false;
+        if(flat){
+          compileBody(start+1,stop,compiled);
+          active=&compiled;
+        }
+      }
+      first=false;
+#else
       Result r=run(start+1,stop,lines[start+1].indent(),false);
+#endif
       if(r.flow==BREAK)break;
       if(r.flow==RETURN||r.flow==FAILED)return r;
     }

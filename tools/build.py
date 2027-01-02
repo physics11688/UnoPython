@@ -66,7 +66,7 @@ def main():
     parser.add_argument("--no-lto", action="store_true", help="use normal compiler linking")
     parser.add_argument("--official-radio", action="store_true", help="use the larger WiFiS3 and ArduinoBLE libraries for Wi-Fi and BLE")
     parser.add_argument("--direct-radio", action="store_true", help=argparse.SUPPRESS)  # now the default
-    parser.add_argument("--while-bytecode", action="store_true", help="experimentally specialize simple integer while conditions")
+    parser.add_argument("--while-bytecode", action="store_true", help="experimentally specialize while conditions and short loop bodies")
     parser.add_argument("--full-math", action="store_true", help="use standard double-precision decimal/math functions")
     parser.add_argument("--native-backtrace", action="store_true", help="retain Arduino native HardFault diagnostics")
     parser.add_argument("--port", help="upload to this port: COM5, /dev/cu.usbmodem..., /dev/ttyACM0, or auto")

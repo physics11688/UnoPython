@@ -29,6 +29,25 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  error("while missing<1:\n    break","unknown name");
  io.calls=0;io.interruptAfter=10;error("i=0\nwhile i<10000:\n    i+=1","KeyboardInterrupt");io.interruptAfter=-1;
  vm.reset();
+ // Repeated body lines must behave identically with or without bytecode.
+ vm.reset();
+ test("i=0\ns=0\nwhile i<5:\n    j=i\n    s+=j\n    i=i+1\n    continue\nprint(i,j,s)","5 4 10\n");
+ test("i=4\nwhile i>0:\n    j=10-i\n    i-=1\nprint(j)","9\n");
+ test("i=0\nwhile i<3:\n    x=214\n    y=215\n    i+=1\nprint(x,y)","214 215\n");
+ test("i=0\nwhile i<3:\n    i+=1\n    continue\n    print('bad')\nprint(i)","3\n");
+ test("i=0\nwhile i<3:\n    pass\n    pass\n    pass\n    pass\n    i+=1\nprint(i)","3\n");
+ test("i=0\ns=0\nwhile i<3:\n    s+=i*2\n    i+=1\nprint(s)","6\n");
+ test("i=0\nx=1\nwhile i<3:\n    x+=1\n    x=x/2\n    i+=1\nprint(x==1)","True\n");
+ test("i=0\nx=0\nwhile i<3:\n    y=x\n    x='ok'\n    i+=1\nprint(y)","ok\n");
+ test("def emit(n):\n    print(n)\ndef tick():\n    print('t')\ni=0\nwhile i<3:\n    emit(i)\n    tick()\n    i+=1","0\nt\n1\nt\n2\nt\n");
+ test("def counted(n):\n    s=0\n    while n>0:\n        s+=n\n        n-=1\n    return s\nprint(counted(5))","15\n");
+ test("def f(a):\n    print(a)\ni=0\nwhile i<2:\n    f(7)\n    i+=1","7\n7\n");
+ error("i=2147483646\nwhile i>0:\n    i+=1","numeric result out of range");assert(vm.errorLine()==3);
+ error("i=-2147483647\nwhile i<0:\n    i-=1","numeric result out of range");assert(vm.errorLine()==3);
+ io.out.clear();
+ error("def show(n):\n    print(n)\n    return 10//n\ni=2\nwhile i>=0:\n    show(i)\n    i-=1","division by zero");
+ assert(io.out=="2\n1\n0\n" && vm.errorLine()==3);
+ vm.reset();
  test("x=0\nwhile x<4:\n    x+=1\n    if x==2:\n        continue\n    if x==3:\n        break\nprint(x)","3\n");
  test("i=9\nfor i in range(0):\n    pass\nprint(i)\nfor i in range(3):\n    i=99\nprint(i)", "9\n99\n");
  test("total=0\nfor i in range(3):\n    for i in range(2):\n        total+=i\nprint(total,i)", "3 1\n");

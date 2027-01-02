@@ -281,7 +281,6 @@ private:
   bool execute(const Text&,Line* table,int entries,size_t limit,bool interactive);
   int physicalLine(int) const;
   int blockEnd(int,int);
-  Result run(int,int,int,bool);
 #if UNOPYTHON_WHILE_BYTECODE
   struct WhileCode {
     enum Op:uint8_t {Parse,Lt,Le,Gt,Ge,Eq,Ne};
@@ -291,6 +290,26 @@ private:
   };
   void compileWhile(const char*,WhileCode&);
   bool evalWhile(WhileCode&,bool&);
+  // A decoded line fuses register loads and a store. Slot operands use
+  // 0..39; small literals use 40..254. No pointers into movable strings.
+  struct BodyOp {
+    enum Kind:uint8_t {Parse,Move,Add,Sub,Call,JumpHead};
+    static constexpr uint8_t Missing=255;
+    Kind kind=Parse;
+    uint8_t dst=Missing,left=Missing,right=Missing;
+  };
+  static_assert(sizeof(BodyOp)==4,"Loop instruction size");
+  struct LoopBody {
+    static constexpr int Capacity=4;
+    BodyOp ops[Capacity];
+  };
+  int localSlot(const char*) const;
+  uint8_t operand(const char*&);
+  void compileBody(int,int,LoopBody&);
+  bool executeOp(const BodyOp&,Result&);
+  Result run(int,int,int,bool,const LoopBody* = nullptr);
+#else
+  Result run(int,int,int,bool);
 #endif
   Result statement(int&,int,int,bool);
   Val call(const Val&,Val*,int); Val callNative(Val,Val*,int); Val decodeBytes(const Val&); Val concat(const Val&,const Val&);
