@@ -125,7 +125,7 @@ uint32_t UnoVM::clockNow(){
   return clockBase;
 }
 
-UnoVM::Val UnoVM::partCall(int id,Val f,Val* a,int n){
+UnoVM::Val UnoVM::partCall(int id,const Val& f,Val* a,int n){
   auto within=[&](int j,int lo,int hi){return j<n&&whole(a[j])&&a[j].integer()>=lo&&a[j].integer()<=hi;};
   if(id==MX_SHOW&&(n==1||(n==2&&within(1,10,2000)))&&(a[0].t==STR||numeric(a[0]))){showText(a[0],n==2?(int)a[1].integer():80);return val();}
   if(id<=MX_IMAGE){

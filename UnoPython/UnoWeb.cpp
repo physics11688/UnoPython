@@ -6,7 +6,7 @@
 // Deliberately small HTTP/1.x server: one client, bounded headers, no request body.
 static bool routePath(const char* p){if(*p!='/'||strlen(p)>95)return false;for(;*p;p++)if((unsigned char)*p<=32||(unsigned char)*p>=127||*p=='?'||*p=='#')return false;return true;}
 static bool ci(const char* a,const char* b){while(*a&&*b){if(tolower((unsigned char)*a++)!=tolower((unsigned char)*b++))return false;}return !*a&&!*b;}
-UnoVM::Val UnoVM::webCall(int id,Val f,Val* a,int n){
+UnoVM::Val UnoVM::webCall(int id,const Val& f,Val* a,int n){
  if(frameCount||webRunning)return failed("webserver setup/run must be at top level");
  if(id==WEB_C){if(n>1||(n==1&&(!whole(a[0])||a[0].number()<1||a[0].number()>65535)))return failed("Server(port) requires port 1..65535");if(webId)return failed("only one webserver per program");if(++nextHandle==0)++nextHandle;webId=nextHandle;webPort=n?(uint16_t)a[0].number():80;routeCount=0;Val r=val(WEB);r.setTag(webId);return r;}
  if(!webId||f.tag()!=webId)return failed("webserver must be created in this program run");

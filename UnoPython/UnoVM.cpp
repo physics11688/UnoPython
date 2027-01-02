@@ -81,7 +81,7 @@ UnoVM::Val UnoVM::str(const char* s){
 #endif
  cached=v.s[0]=used;memcpy(strings+used,s,n);used+=n;if(used>stringPeak)stringPeak=used;return v;
 }
-void UnoVM::show(Val v,bool repr,int depth){switch(v.t){case LIST:case DICT:showCollection(v,depth);break;case INSTANCE:io.text("<instance>");break;case CLASS:io.text("<class>");break;case BLEOBJ:io.text("<BLE>");break;case BOUND_METHOD:io.text("<bound method>");break;case NONE:io.text("None");break;case BOOL:io.text(v.number()?"True":"False");break;case INT:case FLOAT:io.number(v.number(),v.t==FLOAT);break;case STR:if(repr)io.text("'");io.text(cstr(v));if(repr)io.text("'");break;case PIN:io.text(v.aux==1?"ADC(":v.aux==2?"PWM(":v.aux==3?"DAC(":"Pin(");io.number(v.number(),false);io.text(")");break;case SERVO:io.text("<Servo>");break;case STRIP:io.text("<NeoPixel>");break;case WLAN:io.text("<WLAN>");break;case SOCK:io.text("<socket>");break;case RESPONSE:io.text("<HTTP response>");break;case BYTES:{io.text("b'");for(unsigned i=0;i<v.bytes()->len;i++){unsigned c=byteData(*v.bytes())[i];char b[5];if(c>=32&&c<127&&c!='\\'&&c!='\''){b[0]=(char)c;b[1]=0;}else snprintf(b,sizeof b,"\\x%02x",c);io.text(b);}io.text("'");break;}case ADDR:case ACCEPTED:case DGRAM:io.text("(");show(index(v,0),true);io.text(", ");show(index(v,1),true);io.text(")");break;case IPTUP:io.text("(");for(int i=0;i<4;i++){if(i)io.text(", ");io.text("'");io.text(strings+v.s[i]);io.text("'");}io.text(")");break;default:io.text("<builtin>");}}
+void UnoVM::show(const Val& v,bool repr,int depth){switch(v.t){case LIST:case DICT:showCollection(v,depth);break;case INSTANCE:io.text("<instance>");break;case CLASS:io.text("<class>");break;case BLEOBJ:io.text("<BLE>");break;case BOUND_METHOD:io.text("<bound method>");break;case NONE:io.text("None");break;case BOOL:io.text(v.number()?"True":"False");break;case INT:case FLOAT:io.number(v.number(),v.t==FLOAT);break;case STR:if(repr)io.text("'");io.text(cstr(v));if(repr)io.text("'");break;case PIN:io.text(v.aux==1?"ADC(":v.aux==2?"PWM(":v.aux==3?"DAC(":"Pin(");io.number(v.number(),false);io.text(")");break;case SERVO:io.text("<Servo>");break;case STRIP:io.text("<NeoPixel>");break;case WLAN:io.text("<WLAN>");break;case SOCK:io.text("<socket>");break;case RESPONSE:io.text("<HTTP response>");break;case BYTES:{io.text("b'");for(unsigned i=0;i<v.bytes()->len;i++){unsigned c=byteData(*v.bytes())[i];char b[5];if(c>=32&&c<127&&c!='\\'&&c!='\''){b[0]=(char)c;b[1]=0;}else snprintf(b,sizeof b,"\\x%02x",c);io.text(b);}io.text("'");break;}case ADDR:case ACCEPTED:case DGRAM:io.text("(");show(index(v,0),true);io.text(", ");show(index(v,1),true);io.text(")");break;case IPTUP:io.text("(");for(int i=0;i<4;i++){if(i)io.text(", ");io.text("'");io.text(strings+v.s[i]);io.text("'");}io.text(")");break;default:io.text("<builtin>");}}
 bool UnoVM::identStart(char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||c=='_';}
 bool UnoVM::identChar(char c){return identStart(c)||(c>='0'&&c<='9');}
 void UnoVM::ws(const char*& p){while(*p==' '||*p=='\t'||*p=='\r')p++;}
@@ -137,7 +137,7 @@ UnoVM::Val* UnoVM::variableSlot(const char* n){
   Val name=str(n);if(err)return nullptr;a[count].slotName=name.s[0];return a+count++;
 }
 bool UnoVM::set(const char* n,Val v){Val* slot=variableSlot(n);if(!slot)return false;*slot=v;return true;}
-UnoVM::Val UnoVM::member(Val v,const char* n){
+UnoVM::Val UnoVM::member(const Val& v,const char* n){
   // Attributes by owner type and, where a type has several kinds, by kind.
   struct Names{uint8_t type,kind;const char* words;uint8_t ids[11];};
   static const Names names[]={
@@ -196,8 +196,42 @@ UnoVM::Val UnoVM::member(Val v,const char* n){
 // are recursive, and every nested level would otherwise carry the buffers.
 __attribute__((noinline)) UnoVM::Val UnoVM::decodeBytes(const Val& f){char b[MAX_PACKET+1];memcpy(b,byteData(*f.bytes()),f.bytes()->len);b[f.bytes()->len]=0;return str(b);}
 __attribute__((noinline)) UnoVM::Val UnoVM::concat(const Val& a,const Val& b){char tmp[192];size_t x=strlen(cstr(a)),y=strlen(cstr(b));if(x+y>=sizeof(tmp))return failed("string too long");memcpy(tmp,cstr(a),x);memcpy(tmp+x,cstr(b),y+1);return str(tmp);}
-UnoVM::Val UnoVM::call(const Val& f,Val* a,int n){int fid=f.t==NATIVE?(int)f.integer():0;if(f.t==NATIVE&&fid>=FUNC_ID&&fid<FUNC_ID+FUNCS){if(f.tag()!=runGeneration)return failed("function is only valid in its source run");return functionCall(fid-FUNC_ID,a,n);}return callNative(f,a,n);}
-__attribute__((noinline)) UnoVM::Val UnoVM::callNative(Val f,Val* a,int n){if(f.t==CLASS||f.t==BOUND_METHOD)return objectCall(f,a,n);if(f.t==COLMETHOD)return collectionCall(f,a,n);if((f.t==BYTES||f.t==STR)&&f.aux==1){if(n!=0)return failed("encode/decode accepts no arguments");if(f.t==STR)return makeBytes((const uint8_t*)cstr(f),strlen(cstr(f)));if(memchr(byteData(*f.bytes()),0,f.bytes()->len))return failed("NUL cannot be decoded into UnoPython str");return decodeBytes(f);}if(f.t==STRIP&&f.tag())return partCall((int)f.tag(),f,a,n);if(f.t!=NATIVE)return failed("object is not callable");int id=(int)f.integer();if(id>=MX_SHOW)return partCall(id,f,a,n);if(id>=FUNC_ID&&id<FUNC_ID+FUNCS){if(f.tag()!=runGeneration)return failed("function is only valid in its source run");return functionCall(id-100,a,n);}if(id>=BLE_C&&id<=BLE_POLL)return bleCall(id,a,n);if(id==I_SCAN)return peripheralCall(id,f,a,n);if(id>=SERVO_C&&id<=SERVO_DETACH)return servoCall(id,f,a,n);if(id>=WEB_C&&id<W_START_AP)return webCall(id,f,a,n);if(id>=I2C_C&&id<W_START_AP)return peripheralCall(id,f,a,n);if(id>=S_C&&id<W_START_AP)return netCall(id,f,a,n);
+// The parser owns the callable until the call returns. Borrow it through
+// dispatch. Collection methods still take a copy to change its type.
+// Keep user recursion outside the larger native frame.
+UnoVM::Val UnoVM::call(const Val& f,Val* a,int n){
+  if(f.t==NATIVE){
+    int id=f.integer();
+    if(id>=FUNC_ID&&id<FUNC_ID+FUNCS){
+      if(f.tag()!=runGeneration)return failed("function is only valid in its source run");
+      return functionCall(id-FUNC_ID,a,n);
+    }
+  }
+  return callNative(f,a,n);
+}
+__attribute__((noinline)) UnoVM::Val UnoVM::callNative(const Val& f,Val* a,int n){
+  switch(f.t){
+    case CLASS:case BOUND_METHOD:return objectCall(f,a,n);
+    case COLMETHOD:return collectionCall(f,a,n);
+    case BYTES:case STR:
+      if(f.aux!=1)break;
+      if(n!=0)return failed("encode/decode accepts no arguments");
+      if(f.t==STR)return makeBytes((const uint8_t*)cstr(f),strlen(cstr(f)));
+      if(memchr(byteData(*f.bytes()),0,f.bytes()->len))return failed("NUL cannot be decoded into UnoPython str");
+      return decodeBytes(f);
+    case STRIP:if(f.tag())return partCall((int)f.tag(),f,a,n);break;
+  }
+  if(f.t!=NATIVE)return failed("object is not callable");
+  int id=f.integer();
+  if(id>=MX_SHOW)return partCall(id,f,a,n);
+  if(id>=BLE_C&&id<=BLE_POLL)return bleCall(id,a,n);
+  if(id==I_SCAN)return peripheralCall(id,f,a,n);
+  if(id>=SERVO_C&&id<=SERVO_DETACH)return servoCall(id,f,a,n);
+  if(id>=S_C&&id<W_START_AP){
+    if(id>=WEB_C)return webCall(id,f,a,n);
+    if(id>=I2C_C)return peripheralCall(id,f,a,n);
+    return netCall(id,f,a,n);
+  }
   if(id==STR_C){if(n!=1)return failed("str expects one argument");return scalarString(a[0]);}
   if(id==MIN_C||id==MAX_C){if(n<1||(n==1&&a[0].t!=LIST))return failed("min/max expects a numeric list or multiple numbers");int count=n==1?a[0].col()->len:n;if(!count)return failed("min/max of empty list");Val best;int cell=n==1?a[0].col()->head:CELL_END;for(int i=0;i<count;i++){const Val& item=n==1?cells[cell]:a[i];if(n==1)cell=cells[cell].nextCell;if(!numeric(item))return failed("min/max expects numeric items");if(!i||(id==MIN_C?item.number()<best.number():item.number()>best.number()))best=item;}return best;}
   if(id>=M_SQRT&&id<=M_CEIL){if(n!=1||!numeric(a[0]))return failed("math function expects one number");double x=a[0].number(),y=0;switch(id){case M_SQRT:y=sqrt(x);break;case M_SIN:

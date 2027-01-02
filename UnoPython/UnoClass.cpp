@@ -84,7 +84,7 @@ bool UnoVM::putAttribute(Val v,const char* name,Val item){
  int i=dictCell(v,key);if(i<0)return addItem(v,key,item);
  cells[cells[i].nextCell]=item;return true;
 }
-UnoVM::Val UnoVM::objectCall(Val f,Val* a,int n){
+UnoVM::Val UnoVM::objectCall(const Val& f,Val* a,int n){
  if(f.tag()!=runGeneration)return failed("class/instance is only valid in its source run");
  if(n>3)return failed("method accepts at most 3 explicit arguments");
  int fn=-1;Val self;

@@ -252,7 +252,7 @@ private:
   void collect(); void clearCollections(); Val newCollection(Type); bool addItem(const Val&,const Val&,const Val&);
   int itemCell(const Val&,int); int dictCell(const Val&,const Val&); bool keyOK(const Val&); bool equal(const Val&,const Val&,int=0);
   Val subscript(Val,Val); Val slice(const Val&,const Val&,const Val&,const Val&); bool putItem(Val,Val,Val); Val collectionMember(Val,const char*); Val collectionCall(Val,Val*,int);
-  bool contains(const Val&,const Val&); void showCollection(Val,int); Val iterationItem(const Val&,int);
+  bool contains(const Val&,const Val&); void showCollection(const Val&,int); Val iterationItem(const Val&,int);
 #if UNOPYTHON_DEMAND
   NetState* nets=nullptr;
 #else
@@ -263,20 +263,20 @@ private:
   Val index(Val,int);int length(const Val&);bool payload(const Val&,const uint8_t*&,size_t&);
   int allocNet(NetMode);int netSlot(uint32_t);uint32_t handle(int);void closeNet(int);void closeAll();
   int readNetRaw(int,uint8_t*,size_t);int readNet(int,uint8_t*,size_t);int httpByte(int);bool sendAll(int,const uint8_t*,size_t);bool httpLine(int,char*,size_t,size_t&);
-  Val httpRequest(bool,Val*,int);Val httpRead(int,size_t);Val netCall(int,Val,Val*,int);static int module(const char*);
-  Val peripheralCall(int,Val,Val*,int);
+  Val httpRequest(bool,Val*,int);Val httpRead(int,size_t);Val netCall(int,const Val&,Val*,int);static int module(const char*);
+  Val peripheralCall(int,const Val&,Val*,int);
   bool bleActive=false;Val bleCall(int,Val*,int);
   static constexpr int SERVO_SLOTS=4;
   struct ServoState {uint32_t tag=0;int16_t pin=-1,lo=1000,hi=2000,pulse=1500;};
   ServoState servos[SERVO_SLOTS];uint32_t nextServo=0;
   bool servoPinBusy(int) const;
   void clearServos();
-  Val servoCall(int,Val,Val*,int);
+  Val servoCall(int,const Val&,Val*,int);
   // Built-in LEDs, sound, NeoPixel, sensors and clock (UnoParts.cpp).
   uint16_t picture[8]={};
   int8_t tonePin=-1;
   uint32_t clockBase=0,clockTicks=0;int32_t clockOffset=0; // UTC seconds at clockTicks; 0: not set
-  Val partCall(int,Val,Val*,int);
+  Val partCall(int,const Val&,Val*,int);
   void stopTone(){if(tonePin>=0){io.tone(tonePin,0);tonePin=-1;}}
   bool rest(uint32_t ms); // wait; false after Ctrl+C
   int partPin(const Val&);
@@ -348,7 +348,7 @@ private:
   bool stationActive,apActive=false;
   struct Route {uint16_t path;uint8_t function;bool post;};
   Route routes[6];uint8_t routeCount=0;uint32_t webId=0;uint16_t webPort=80;bool webRunning=false;
-  Val webCall(int,Val,Val*,int);
+  Val webCall(int,const Val&,Val*,int);
   bool webServe(int,bool);
   void webClient(int);
   bool webReply(int,int,const char*,const uint8_t*,size_t);
@@ -387,13 +387,13 @@ private:
 #endif
     if(used>capacity*3/4)compactStrings(root);
   }
-  Val scalarString(Val);
+  Val scalarString(const Val&);
   bool truth(const Val&);
   bool numeric(const Val&);
   bool whole(const Val&);
   Val str(const char*);
   const char* cstr(const Val&);
-  void show(Val,bool repr=false,int depth=0);
+  void show(const Val&,bool repr=false,int depth=0);
   bool get(const char*,Val&);
   Result assignLine(int,const char*,const char*,char,Val*);
   Val* variableSlot(const char*);
@@ -404,14 +404,14 @@ private:
   int blockEnd(int,int);
   Result run(int,int,int,bool);
   Result statement(int&,int,int,bool);
-  Val call(const Val&,Val*,int); Val callNative(Val,Val*,int); Val decodeBytes(const Val&); Val concat(const Val&,const Val&);
-  Val member(Val,const char*);
+  Val call(const Val&,Val*,int); Val callNative(const Val&,Val*,int); Val decodeBytes(const Val&); Val concat(const Val&,const Val&);
+  Val member(const Val&,const char*);
   Val functionCall(int,Val*,int);
   bool defineFunction(int,int,int,const char*,uint8_t,int&);
   Result classStatement(int&,int,int,const char*);
   Val objectMember(Val,const char*);
   bool putAttribute(Val,const char*,Val);
-  Val objectCall(Val,Val*,int);
+  Val objectCall(const Val&,Val*,int);
   int findMethod(int,const char*) const;
   bool instanceOf(const Val&,int) const;
   static bool identStart(char); static bool identChar(char);

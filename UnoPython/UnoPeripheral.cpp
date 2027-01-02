@@ -2,7 +2,7 @@
 #include <string.h>
 void UnoVM::clearIRQ(){for(int i=0;i<2;i++){if(irqHandlers[i]>=0)io.irqDetach(i+2);irqHandlers[i]=-1;}inIRQ=false;}
 void UnoVM::dispatchIRQ(){if(inIRQ||err)return;inIRQ=true;for(int i=0;i<2&&!err;i++)if(irqHandlers[i]>=0&&io.irqTake(i+2)){Val arg=val(PIN,i+2);functionCall(irqHandlers[i],&arg,1);}inIRQ=false;}
-UnoVM::Val UnoVM::peripheralCall(int id,Val f,Val* a,int n){
+UnoVM::Val UnoVM::peripheralCall(int id,const Val& f,Val* a,int n){
  auto within=[&](int j,int lo,int hi){return j<n&&whole(a[j])&&a[j].integer()>=lo&&a[j].integer()<=hi;};
  auto bad=[&](const char* e)->Val{return failed(e);};
  if(id==P_IRQ){if(servoPinBusy(f.aux))return bad("pin is in use by Servo");if(f.aux!=2&&f.aux!=3)return bad("IRQ only on D2 and D3");int i=f.aux-2;
@@ -28,7 +28,7 @@ UnoVM::Val UnoVM::peripheralCall(int id,Val f,Val* a,int n){
 // Servo handles survive REPL commands, but are invalidated by detach/reset.
 bool UnoVM::servoPinBusy(int pin) const {for(const auto& s:servos)if(s.pin==pin)return true;return false;}
 void UnoVM::clearServos(){for(int i=0;i<SERVO_SLOTS;i++)if(servos[i].pin>=0){io.servoDetach(i,servos[i].pin);servos[i].pin=-1;}}
-UnoVM::Val UnoVM::servoCall(int id,Val f,Val* a,int n){
+UnoVM::Val UnoVM::servoCall(int id,const Val& f,Val* a,int n){
  auto bad=[&](const char* msg)->Val{return failed(msg);};
  auto within=[&](int j,int lo,int hi){return j<n&&whole(a[j])&&a[j].integer()>=lo&&a[j].integer()<=hi;};
  if(id==SERVO_C){

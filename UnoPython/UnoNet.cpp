@@ -98,7 +98,7 @@ int UnoVM::readNet(int k,uint8_t* p,size_t n){
 }
 bool UnoVM::sendAll(int k,const uint8_t* p,size_t n){uint32_t start=io.ticks();while(n){if(io.interrupted())return fail("KeyboardInterrupt");int r=io.netSend(k,p,n);if(r>0&&size_t(r)<=n){p+=r;n-=r;start=io.ticks();}else if(r==0||r==-2){if((uint32_t)(io.ticks()-start)>=nets[k].timeout)return fail("socket timeout");io.pause(1);}else return fail("socket write failed");}return true;}
 static bool safeHost(const char* s){size_t n=strlen(s);if(!n||n>127)return false;for(;*s;s++)if(!isalnum((unsigned char)*s)&&*s!='.'&&*s!='-')return false;return true;}
-UnoVM::Val UnoVM::netCall(int id,Val f,Val* a,int n){
+UnoVM::Val UnoVM::netCall(int id,const Val& f,Val* a,int n){
  if(id==H_GET||id==H_POST)return httpRequest(id==H_POST,a,n);
  if(id==S_C){if(n>2||(n>=1&&(!whole(a[0])||a[0].integer()!=2))||(n==2&&(!whole(a[1])||(a[1].integer()!=1&&a[1].integer()!=2))))return failed("socket supports AF_INET, SOCK_STREAM or SOCK_DGRAM");int k=allocNet(n==2&&a[1].integer()==2?UDP_NEW:TCP_NEW);if(k<0)return val();Val r=val(SOCK);r.setTag(handle(k));return r;}
  int k=netSlot(f.tag());if(k<0)return val();NetState& s=nets[k];
