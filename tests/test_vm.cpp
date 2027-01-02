@@ -28,6 +28,13 @@ int main(){Mock io;UnoVM vm(io);int count=0;auto test=[&](const char* code,const
  test("a='a#b' # comment\nprint(a+'c', len(a), a[-1], bool(''), int(2.8))", "a#bc 3 b False 2\n");
  test("x=23", "",true);test("x+1", "24\n",true);
  test("from machine import Pin, ADC, PWM\nimport time\nled=Pin(13, Pin.OUT)\nled.on()\nfor i in range(3):\n    led.toggle()\n    time.sleep_ms(10)\nprint(led.value(),time.ticks_ms())\nbutton=Pin(2,Pin.IN,Pin.PULL_UP)\nprint(ADC(14).read_u16())\np=PWM(Pin(9))\np.duty_u16(32768)", "0 30\n32768\n");assert(io.pins[13]==0&&io.modes[13]==1&&io.modes[2]==2&&io.duties[9]==128);
+ test("p.duty_u16(128)","");assert(io.duties[9]==0);
+ test("p.duty_u16(129)","");assert(io.duties[9]==1);
+ test("p.duty_u16(32767)","");assert(io.duties[9]==127);
+ test("p.duty_u16(65535)","");assert(io.duties[9]==255);
+ error("p.duty_u16(65536)","invalid");assert(io.duties[9]==255);
+ error("p.duty_u16(1.5)","invalid");assert(io.duties[9]==255);
+ test("p.duty_u16(32768)","");assert(io.duties[9]==128);
  test("import network\nw=network.WLAN(network.STA_IF)\nw.active(True)\nw.connect('TEST','password')\nprint(w.isconnected())\nprint(w.ifconfig())\nprint(w.ifconfig()[0])\nw.disconnect()\nprint(w.isconnected())","True\n('192.168.1.50', '255.255.255.0', '192.168.1.1', '1.1.1.1')\n192.168.1.50\nFalse\n");assert(!io.connected);
  test("if True:\n    print('yes')\nelif missing():\n    print('no')\nelse:\n    print('no')", "yes\n");
  error("print(1/0)","division by zero");error("print(1e999)","out of range");error("if True:\nprint(1)","indented block");error("for i in range(1,2,0):\n    pass","step cannot be zero");error("Pin(20,Pin.OUT)","pin must");error("break","outside");error("return 1","outside");error("print(unknown)","unknown name");error("print((((((((((((1))))))))))))","nesting limit");error("w.connect('TEST','bad')","Wi-Fi connection failed");
